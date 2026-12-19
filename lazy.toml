@@ -47,8 +47,8 @@ run.darwin = ["go build -o toolazy ./src/cmd/toolazy"]
 run.windows = ["go build -o toolazy.exe ./src/cmd/toolazy"]
 
 [commands.install]
-desc = "Install TooLazy with go install"
-run = ["go install ./src/cmd/toolazy"]
+desc = "Install TooLazy as an app with its own permissions, and the toolazy command"
+run.darwin = ["sh scripts/install.sh"]
 
 [commands.fmt]
 desc = "Format Go source files"

@@ -10,7 +10,7 @@ import (
 )
 
 // CanUseAccessibility and CanRecordScreen report the permissions macOS has given
-// the app that started us.
+// us, or the app that started us (see Itself).
 func CanUseAccessibility() bool { return C.tl_trusted_ax() != 0 }
 func CanRecordScreen() bool     { return C.tl_trusted_screen() != 0 }
 
@@ -23,7 +23,7 @@ func RequestMicrophone()      { C.tl_request_microphone() }
 func RequestSpeech()          { C.tl_request_speech() }
 
 // Launcher is the app that started us, going by our parent processes. macOS
-// attributes our permissions to it. "" if there's none, as over SSH.
+// attributes our permissions to it, unless Itself. "" if there's none, as over SSH.
 func Launcher() string {
 	var name [C.TL_VALUE_MAX]C.char
 	if C.tl_launcher(&name[0], C.int(len(name))) == 0 {

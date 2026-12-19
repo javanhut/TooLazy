@@ -47,12 +47,12 @@ func encodeFrame(frame *image.RGBA) []byte {
 
 // settling says how long to wait for the screen: quiet is how long it must stay
 // still after a change, appear how long to give a change to start, and limit
-// when to stop waiting.
-type settling struct{ quiet, appear, limit time.Duration }
+// when to stop waiting. blind is how long to wait if the screen can't be watched.
+type settling struct{ quiet, appear, limit, blind time.Duration }
 
 var (
-	betweenSteps = settling{60 * time.Millisecond, 60 * time.Millisecond, 800 * time.Millisecond}
-	afterBatch   = settling{100 * time.Millisecond, 150 * time.Millisecond, 1500 * time.Millisecond}
+	betweenSteps = settling{60 * time.Millisecond, 60 * time.Millisecond, 800 * time.Millisecond, 250 * time.Millisecond}
+	afterBatch   = settling{100 * time.Millisecond, 150 * time.Millisecond, 1500 * time.Millisecond, 500 * time.Millisecond}
 )
 
 // wait returns once the screen has reacted to something done at start and then

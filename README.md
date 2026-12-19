@@ -7,26 +7,21 @@ Lets any AI see and control your Mac, in the spirit of OpenAI's Skydive. One nat
 You need macOS 14 or later, Go 1.23 or later, and Apple's Command Line Tools (`xcode-select --install`).
 
 ```sh
-go build -o toolazy ./src/cmd/toolazy
-./toolazy doctor --request
+imlazy install    # or: sh scripts/install.sh
+toolazy doctor --request
 ```
 
-Alternatively, with I'm Lazy installed and `imlazy` on your PATH, run these from the repository root:
+This puts `TooLazy.app` in `~/Applications`, and a `toolazy` command for it in `GOBIN`, or in `$(go env GOPATH)/bin` if that's unset. Add that to your PATH.
 
-```sh
-imlazy build
-./toolazy doctor --request
-```
+Installed like this, TooLazy has macOS permissions of its own. It signs with the first Apple certificate in your keychain, or the one in `TOOLAZY_SIGN_IDENTITY`. Without any, macOS forgets the permissions whenever a build changes; the installer says what to do then.
 
-`imlazy build` selects the host-specific command in `lazy.toml` and writes `toolazy` in the project directory on macOS. To install the command into Go's bin directory instead:
+`imlazy build` (or `go build -o toolazy ./src/cmd/toolazy`) only makes a plain `./toolazy`. macOS gives its permissions to the app that _starts_ it, such as your terminal, and so to everything else you start from there.
 
-```sh
-imlazy install
-```
-
-`imlazy install` runs `go install ./src/cmd/toolazy`. Add `GOBIN` to your PATH, or `$(go env GOPATH)/bin` if `GOBIN` is unset. Then use `toolazy` in place of `./toolazy` in the examples below.
-
-macOS gives Accessibility and Screen Recording permission to the app that _starts_ toolazy (your terminal, or your AI app). Turn both on in System Settings > Privacy & Security, then restart that app.
+| Permission | When it's asked for |
+| --- | --- |
+| Accessibility | At the start. Nothing works without it. |
+| Screen Recording | Once the AI asks for a picture, or wants to click at a position instead of on something in the list. It works from the list until then, and goes on without waiting. It takes effect the next time you run toolazy. |
+| Microphone, Speech Recognition | The first time you turn the microphone on. |
 
 ## Use it
 
@@ -48,23 +43,23 @@ The app's own model does the thinking, over MCP. Register this command, using th
 - **Claude Desktop:** put it in `claude_desktop_config.json` (Settings > Developer > Edit Config).
 - **Claude Code:** `claude mcp add --transport stdio toolazy -- /path/to/toolazy mcp`
 
-What TooLazy reads off the screen goes to that app's model. On the first call, macOS asks for permission on behalf of that app. The app can cancel a call while it runs.
+What TooLazy reads off the screen goes to that app's model. On the first call, macOS asks for permission for TooLazy, or for that app if you use a plain build. The app can cancel a call while it runs.
 
 ### With a model you choose
 
 ```sh
 # Ollama, the default. --local refuses any model that doesn't provably run on this Mac.
-./toolazy run --local --model gemma4 "Make a new note in TextEdit that says hello"
+toolazy run --local --model gemma4 "Make a new note in TextEdit that says hello"
 
 # llama.cpp. Its server needs --jinja for tool calls, and --mmproj for pictures.
-./toolazy run --local --base-url http://localhost:8080/v1 --model any "..."
+toolazy run --local --base-url http://localhost:8080/v1 --model any "..."
 
 # Claude. Sign in first: ant auth login
 export ANTHROPIC_AUTH_TOKEN=$(ant auth print-credentials --access-token)   # or set ANTHROPIC_API_KEY
-./toolazy run --provider claude "..."
+toolazy run --provider claude "..."
 
 # Any other server with OpenAI's chat format. Use the model's name as the server knows it.
-TOOLAZY_API_KEY=... ./toolazy run --base-url https://example.com/v1 --model some-model "..."
+TOOLAZY_API_KEY=... toolazy run --base-url https://example.com/v1 --model some-model "..."
 ```
 
 There's no list of supported models. A model needs **tool calling**, or it can't do anything. Without **vision** it works from the list of what's on the screen. Ollama and llama.cpp say what a model can do, and TooLazy adjusts or refuses; with other servers, use `--no-images` for a model without vision. Models that give positions from 0 to 1000, as some Qwen and Gemini models do, need `--grid`.
@@ -109,7 +104,7 @@ It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, 
 
 Most models can't take live video, so the engine does the watching:
 
-- It captures the screen continuously, so it knows the moment an app has finished reacting instead of sleeping for a fixed time.
+- It captures the screen continuously, so it knows the moment an app has finished reacting instead of sleeping for a fixed time. Without Screen Recording it does have to wait for a fixed time.
 - One model call can run many steps, and the reply already contains the updated screen.
 - The interface is sent as a numbered list from the accessibility system. Models click `[12]` instead of guessing pixels, and models without vision work too.
 

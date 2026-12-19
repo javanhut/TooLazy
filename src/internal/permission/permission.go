@@ -25,9 +25,15 @@ var (
 	Microphone    = Permission{"Microphone", "hear you", "Microphone", false}
 	Recognition   = Permission{"Speech Recognition", "turn what you say into text, on this Mac", "SpeechRecognition", false}
 
-	ToAct    = []Permission{Accessibility, Recording}
+	// ToAct is needed to do anything at all. ToSee is only for pictures, so it's
+	// asked for once one is needed.
+	ToAct    = []Permission{Accessibility}
+	ToSee    = []Permission{Recording}
 	ToListen = []Permission{Microphone, Recognition}
 )
+
+// Itself is the Launcher when TooLazy has permissions of its own.
+const Itself = "TooLazy"
 
 // privacy is macOS's side of permissions.
 type privacy interface {
@@ -36,7 +42,8 @@ type privacy interface {
 	Ask(Permission)
 	// Settings shows the person where to change it.
 	Settings(Permission)
-	// Launcher is the app the permissions go to, or "".
+	// Launcher is the app the permissions go to: Itself, the app that started it, or
+	// "" if that's unknown.
 	Launcher() string
 }
 
@@ -77,7 +84,12 @@ func (Mac) Ask(wanted Permission) {
 
 func (Mac) Settings(wanted Permission) { mac.OpenPrivacySettings(wanted.page) }
 
-func (Mac) Launcher() string { return mac.Launcher() }
+func (Mac) Launcher() string {
+	if mac.Itself() {
+		return Itself
+	}
+	return mac.Launcher()
+}
 
 // SetUp walks the person through the permissions that are missing, one question at
 // a time, and reports whether all are there. It can only ask: macOS takes the
@@ -98,8 +110,12 @@ func SetUp(on privacy, needed []Permission, patience time.Duration, say func(str
 	for index, wanted := range missing {
 		names[index] = wanted.Name
 	}
-	say(fmt.Sprintf("TooLazy needs your permission for %s. macOS asks about %s, because it gives these to the app that starts toolazy. "+
-		"Everything else you start from %s gets them too.", strings.Join(names, " and "), launcher, launcher))
+	intro := fmt.Sprintf("TooLazy needs your permission for %s.", strings.Join(names, " and "))
+	if launcher != Itself {
+		intro += fmt.Sprintf(" macOS asks about %s, because it gives these to the app that starts toolazy. "+
+			"Everything else you start from %s gets them too. Install TooLazy as an app to avoid that (see the README).", launcher, launcher)
+	}
+	say(intro)
 	for _, wanted := range missing {
 		if !obtain(on, wanted, launcher, patience, say) {
 			return false // one thing at a time
@@ -130,7 +146,9 @@ func obtain(on privacy, wanted Permission, launcher string, patience time.Durati
 		}
 	}
 	text := fmt.Sprintf("%s is still off. Turn on %s in System Settings > Privacy & Security > %s", wanted.Name, launcher, wanted.Name)
-	if wanted.restart {
+	if wanted.restart && launcher == Itself {
+		text += ". If it's on already, just run toolazy again, because macOS only tells apps when they start"
+	} else if wanted.restart {
 		text += fmt.Sprintf(". If it's on already, quit and reopen %s, because macOS only tells apps when they start", launcher)
 	}
 	say(text + ". Then try again.")

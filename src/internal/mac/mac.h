@@ -45,7 +45,12 @@ int tl_trusted_ax(void);
 int tl_trusted_screen(void);
 void tl_request_ax(void);
 void tl_request_screen(void);
-// The name of the app that started us, whose permissions ours are. 0 if unknown.
+// Starts this process over as its own app, with the same process id and files, so
+// permissions go to it instead of to the app that started it. Only returns, with an
+// errno, if that fails. arguments ends with NULL.
+int tl_restart(const char *path, char *const *arguments);
+// The name of the app that started us, whose permissions ours are
+// unless tl_restart changed that. 0 if unknown.
 int tl_launcher(char *out, int capacity);
 // Opens System Settings at a page of Privacy & Security, such as "Microphone".
 void tl_open_privacy(const char *page);

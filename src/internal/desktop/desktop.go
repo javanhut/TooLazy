@@ -44,6 +44,10 @@ type Desktop struct {
 	screen   Screen
 	last     observation
 	ready    bool
+	// sees is whether there are pictures of the screen. Without them it works from
+	// the list of what's there. streaming is whether they've started coming.
+	sees, streaming bool
+	askedToSee      bool
 	// Any real mouse or keyboard input after batchStart ends the current batch.
 	batchStart time.Time
 	// trusted are the apps in which unclear steps needn't be asked about.
@@ -141,14 +145,14 @@ func (d *Desktop) runAll(steps []Step) (lines []string, failed bool) {
 		began := time.Now()
 		done, err := d.run(step)
 		if err != nil {
-			afterBatch.wait(time.Now(), d.host.LastChange)
+			d.settle(afterBatch, time.Now())
 			return append(lines, fmt.Sprintf("%d. FAILED: %v%s", index+1, err, rest)), true
 		}
 		if rest != "" {
-			betweenSteps.wait(began, d.host.LastChange)
+			d.settle(betweenSteps, began)
 		} else {
-			afterBatch.wait(time.Now(), d.host.LastChange)
-			if reacts(step) && !d.host.LastChange().After(began) {
+			d.settle(afterBatch, time.Now())
+			if d.sees && reacts(step) && !d.host.LastChange().After(began) {
 				done += " (nothing has visibly changed)"
 			}
 		}
@@ -165,6 +169,15 @@ func (d *Desktop) runAll(steps []Step) (lines []string, failed bool) {
 		before = now
 	}
 	return lines, false
+}
+
+// settle waits until the screen has reacted to something done at start.
+func (d *Desktop) settle(how settling, start time.Time) {
+	if d.sees {
+		how.wait(start, d.host.LastChange)
+		return
+	}
+	time.Sleep(how.blind - time.Since(start))
 }
 
 // reacts is whether a step normally changes something on the screen.
@@ -264,7 +277,7 @@ func (d *Desktop) mark(shape map[string]any) (pinned, error) {
 
 func (d *Desktop) prepare() error {
 	if !d.host.Permitted() {
-		return notice.Errorf("macOS hasn't granted TooLazy permission yet. Ask the user to run `toolazy doctor --request` in the app that launches it, then restart that app.")
+		return notice.Errorf("macOS hasn't given TooLazy Accessibility permission yet. Ask the user to run `toolazy doctor --request`.")
 	}
 	if !d.host.Watch() {
 		// Without this there is no way for the person to interrupt, so don't act at all.
@@ -273,21 +286,28 @@ func (d *Desktop) prepare() error {
 	if err := d.chooseDisplay(); err != nil {
 		return err
 	}
-	if d.ready {
-		return d.startScreen()
-	}
-	for _, name := range d.options.Apps {
-		if _, running := d.host.RunningApp(name); !running {
-			if _, err := d.launch(name); err != nil {
-				return err
+	if !d.ready {
+		for _, name := range d.options.Apps {
+			if _, running := d.host.RunningApp(name); !running {
+				if _, err := d.launch(name); err != nil {
+					return err
+				}
 			}
 		}
+		d.ready = true
+	}
+	if d.sees = d.host.CanSee(); !d.sees {
+		d.streaming, d.last.frame = false, nil
+		return nil
+	}
+	if d.streaming {
+		return d.startScreen()
 	}
 	// Capture can only leave our own windows out if one is on screen when it starts.
 	d.host.SetActive(true)
 	err := d.startScreen()
 	d.host.SetActive(false)
-	d.ready = err == nil
+	d.streaming = err == nil
 	return err
 }
 
@@ -375,7 +395,9 @@ func (d *Desktop) observe(image bool) tool.Result {
 	found, truncated := d.host.Read(app.PID, d.screen.Bounds)
 	on := d.host.Focus(app.PID)
 	d.last.app, d.last.focus, d.last.opaque = app, on, len(found) < 5
-	d.last.frame = d.host.Frame(d.screen.Width, d.screen.Height)
+	if d.sees {
+		d.last.frame = d.host.Frame(d.screen.Width, d.screen.Height)
+	}
 	d.last.elements = make(map[int]Element, len(found))
 
 	var content []string
@@ -413,13 +435,35 @@ func (d *Desktop) observe(image bool) tool.Result {
 	if truncated {
 		lines = append(lines, "(List cut short: the window has more than this. Scroll, or look at the image.)")
 	}
-	result := tool.Result{Text: strings.Join(lines, "\n")}
 	// Apps that draw their own interface expose almost nothing, so a picture is
 	// the only way to see them.
-	if d.options.Images && (image || d.last.opaque) {
+	picture := d.options.Images && (image || d.last.opaque)
+	switch {
+	case !picture || d.sees:
+	case image:
+		lines = append(lines, "There's no picture. "+d.askToSee()+" Until then, use the list.")
+	default: // it may be an app that the model has no use for, such as our own terminal
+		lines = append(lines, noPicture)
+	}
+	result := tool.Result{Text: strings.Join(lines, "\n")}
+	if picture && d.sees {
 		result.JPEG = encodeFrame(d.last.frame)
 	}
 	return result
+}
+
+// noPicture is for when one would normally come along, but wasn't asked for.
+const noPicture = "(No picture: Screen Recording is off. If the list isn't enough for the app you need, ask for one with image set to true.)"
+
+// askToSee asks the person for pictures of the screen, once, and returns what to
+// tell the model. Nothing waits for the answer: most things work without them, and
+// macOS usually only gives them to a program that starts after it.
+func (d *Desktop) askToSee() string {
+	if !d.askedToSee {
+		d.askedToSee = true
+		d.host.AskToSee()
+	}
+	return "Screen Recording is off, and the user has been asked to turn it on and start TooLazy again."
 }
 
 func nonce() string {
@@ -573,6 +617,9 @@ func (d *Desktop) locate(target Target) (spot, error) {
 // unchanged makes sure that a position still shows what the model saw there. A
 // number is checked by its element; a position has only the picture.
 func (d *Desktop) unchanged(target Target, point mac.Point) error {
+	if !d.sees {
+		return notice.Errorf("Without a picture, a position can't be checked. %s Use a number from the list.", d.askToSee())
+	}
 	now := d.host.Frame(d.screen.Width, d.screen.Height)
 	if now == nil || d.last.frame == nil {
 		return notice.Errorf("There's no picture to check that position against. Look again, or use a number from the list.")
@@ -640,8 +687,10 @@ func (d *Desktop) run(step Step) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err := d.host.RefreshScreen(d.allowed()); err != nil {
-			return "", notice.Errorf("Opened %s, but couldn't update the screen capture: %v", name, err)
+		if d.sees {
+			if err := d.host.RefreshScreen(d.allowed()); err != nil {
+				return "", notice.Errorf("Opened %s, but couldn't update the screen capture: %v", name, err)
+			}
 		}
 		return "Opened " + name, nil
 	case WaitStep:

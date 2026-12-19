@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"toolazy/src/internal/mac"
+	"toolazy/src/internal/notice"
 	"toolazy/src/internal/phrase"
 )
 
@@ -13,8 +14,12 @@ import (
 // one is MacHost; tests use a simulated one, because safety rules have to be
 // checked without permissions and without touching anybody's screen.
 type host interface {
-	// Permitted reports whether macOS lets us see and act.
+	// Permitted reports whether macOS lets us read the interface and act.
 	Permitted() bool
+	// CanSee reports whether macOS lets us take pictures of the screen too.
+	CanSee() bool
+	// AskToSee has macOS ask the person for that, and returns at once.
+	AskToSee()
 	// Watch makes sure the person can interrupt, and reports whether they can.
 	Watch() bool
 
@@ -113,7 +118,14 @@ type tracked interface {
 // MacHost is this Mac.
 type MacHost struct{ reader elementReader }
 
-func (*MacHost) Permitted() bool { return mac.CanUseAccessibility() && mac.CanRecordScreen() }
+func (*MacHost) Permitted() bool { return mac.CanUseAccessibility() }
+
+func (*MacHost) CanSee() bool { return mac.CanRecordScreen() }
+
+func (*MacHost) AskToSee() {
+	notice.Logf("The AI needs a picture of the screen for this. macOS asks you about Screen Recording; once it's on, run toolazy again.")
+	mac.RequestScreenRecording()
+}
 
 func (*MacHost) Watch() bool {
 	mac.SetTimeout(0.5)

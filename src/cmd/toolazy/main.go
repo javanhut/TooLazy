@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,6 +176,7 @@ func main() {
 		notice.Logf("%v", err)
 		os.Exit(1)
 	}
+	mac.BecomeItself()
 	switch parsed.name {
 	case "help", "--help", "-h":
 		fmt.Println(usage)
@@ -221,20 +223,26 @@ func describeDisplay(number int, display mac.Display) string {
 func doctor(request, voice bool) int {
 	asked := permission.Mac{}
 	if request {
-		needed := permission.ToAct
+		needed := slices.Concat(permission.ToAct, permission.ToSee)
 		if voice {
-			needed = append(needed[:len(needed):len(needed)], permission.ToListen...)
+			needed = append(needed, permission.ToListen...)
 		}
-		permission.SetUp(asked, needed, 2*time.Minute, func(text string) { fmt.Println(text + "\n") })
+		permission.SetUp(asked, needed, 2*time.Minute, func(text string) { notice.Printf("%s\n", text) })
 	}
 	ready := true
-	for _, wanted := range append(permission.ToAct[:len(permission.ToAct):len(permission.ToAct)], permission.ToListen...) {
+	for _, wanted := range slices.Concat(permission.ToAct, permission.ToSee, permission.ToListen) {
 		state, why := asked.State(wanted).String(), wanted.Why
-		if wanted == permission.Accessibility || wanted == permission.Recording {
+		switch wanted {
+		case permission.Accessibility:
 			if asked.State(wanted) != mac.Granted {
 				state, ready = "MISSING", false
 			}
-		} else {
+		case permission.Recording:
+			if asked.State(wanted) != mac.Granted {
+				state = "off"
+			}
+			why += "; asked for once it's needed"
+		default:
 			why += "; only for voice"
 		}
 		fmt.Printf("%-19s %-14s (%s)\n", wanted.Name, state, why)
@@ -242,10 +250,11 @@ func doctor(request, voice bool) int {
 	if ready {
 		return 0
 	}
-	fmt.Printf(`
-macOS gives these to the app that starts toolazy, here %s. If you start toolazy from
-another app too, such as an AI app, that one needs them as well.
-`, phrase.OrElse(asked.Launcher(), "unknown"))
+	if launcher := asked.Launcher(); launcher != permission.Itself {
+		notice.Printf("\nmacOS gives these to the app that starts toolazy, here %s. If you start toolazy from "+
+			"another app too, such as an AI app, that one needs them as well. Install TooLazy as an app, and it "+
+			"has its own.", phrase.OrElse(launcher, "unknown"))
+	}
 	if !request {
 		fmt.Println("Run `toolazy doctor --request`, and macOS will ask you.")
 	}
@@ -338,10 +347,6 @@ func runTasks(parsed command) error {
 	if err := settle(context.Background(), &parsed); err != nil {
 		return err
 	}
-	if !permission.SetUp(permission.Mac{}, permission.ToAct, 2*time.Minute, func(text string) { notice.Logf("%s", text) }) {
-		return notice.Errorf("TooLazy can't start without these permissions.")
-	}
-
 	mac.ShowStatus(true)
 	control := session.New(mac.SetStatus)
 	control.Doing(session.Idle)
@@ -353,6 +358,15 @@ func runTasks(parsed command) error {
 		mac.ShowWidget(true, true)
 		go sloth.Run(mac.SetWidget)
 	}
+	// The sloth is already there by now, so it can say what it's waiting for.
+	asking := func(text string) {
+		control.Doing(session.Asking)
+		notice.Logf("%s", text)
+	}
+	if !permission.SetUp(permission.Mac{}, permission.ToAct, 2*time.Minute, asking) {
+		return notice.Errorf("TooLazy can't start without this permission.")
+	}
+	control.Doing(session.Idle)
 	go mac.PrepareSpeech()
 	if parsed.voice {
 		if err := voice.SetListening(true); err != nil {

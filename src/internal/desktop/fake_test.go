@@ -32,6 +32,8 @@ type fakeMac struct {
 	focused  focus
 	hit      func(point mac.Point, id int) under
 
+	blind     bool // without Screen Recording
+	askedSee  int
 	unwatched bool
 	stopped   bool
 	tookOver  bool
@@ -114,6 +116,10 @@ func (f *fakeMac) paint(area image.Rectangle, shade color.RGBA) {
 }
 
 func (f *fakeMac) Permitted() bool { return true }
+
+func (f *fakeMac) CanSee() bool { return !f.blind }
+
+func (f *fakeMac) AskToSee() { f.askedSee++ }
 
 func (f *fakeMac) Watch() bool { return !f.unwatched }
 

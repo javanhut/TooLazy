@@ -20,7 +20,6 @@ Linux, web page dialogs and table rows.
 | Pointer speed | The real pointer jumps; only the paw glides there, in 0.12 s. Skydive offers three speeds. | Move in steps in `desktop/input.go`, and stop them on takeover. |
 | More kinds of drawing | Circle, arrow, text and movable note. No boxes, lines or freehand. | Extend `desktop.mark`, the tool's schema and `mac/overlay.m` together. |
 | Global shortcut, custom instructions | Neither exists. | Decide on a shortcut and a place for the file. |
-| Signed app | Permissions go to the app that starts toolazy, and everything else started from it. | Package and sign an app, so they belong to TooLazy. |
 | The model doesn't know what went unheard | If its reply was complete but still being spoken when you interrupt, its history says you heard it all. | Keep the spoken position per reply, and correct it with the next message. |
 | The model doesn't know about quick commands | They aren't added to its conversation. It sees their effect when it looks. | Add a short note in `agent/work.go`. |
 | Two AI apps at once | Each starts its own toolazy, so there can be two sloths in the same corner, and nothing keeps them from working at the same time. | Share one lock between processes. |
@@ -31,7 +30,9 @@ Linux, web page dialogs and table rows.
 |---|---|---|
 | Clicking, typing, seeing | Simulated. The 7 live tests have never run. | Grant both permissions, then run the live tests (see [Development](DEVELOPMENT.md#test)). |
 | Permission questions | Simulated with fake answers in `permission`. Finding the launcher ran for real and named the right terminal. The real questions were never triggered. | `toolazy doctor --request`, refusing and allowing, and whether recording works only after a restart. |
-| **Risk: speech permission may end the program** | macOS stops a program that asks for speech recognition without giving a reason. Ours is in the binary (`mac/Info.plist`), but macOS may look at the app that started it instead. | Press the microphone for the first time in a session you can lose. If it ends, a signed app is the fix. |
+| Permissions of its own | The restart in `mac/itself.c` ran with stand-ins on Linux, where the process id, arguments and pipes survived. It relies on a function that macOS has but doesn't document. | Run `imlazy install` and `toolazy doctor --request`: macOS must ask about TooLazy, not the terminal. Repeat from an AI app. |
+| Working without Screen Recording | Simulated: looking, clicking, typing, scrolling and opening apps go on, and it asks once when a picture is needed. | The TextEdit example in the README with only Accessibility on, and whether the fixed waits are long enough. |
+| **Risk: speech permission may end the program** | macOS stops a program that asks for speech recognition without giving a reason. The installed app has its own `Info.plist` and should be fine. For a plain build, macOS may look at the app that started it instead. | Press the microphone for the first time in a session you can lose. |
 | Microphone, recognition, echo | Everything after recognition is simulated. `mac/voice.m` has never heard anything. | Recognition, its delay, and whether it hears itself through the loudspeaker. Without echo cancelling, only a command such as "stop" interrupts it. |
 | Audible speech | macOS speech ran at volume 0: order, position and silencing work. | Listen to it. |
 | The sloth | Drawn offscreen in all its moods, and checked by eye. Its logic is simulated. | Pressing, dragging, typing, VoiceOver, full-screen apps, moving aside, and that captures leave it out. |

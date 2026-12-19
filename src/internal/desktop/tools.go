@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"strings"
+
 	"toolazy/src/internal/notice"
 	"toolazy/src/internal/tool"
 	"toolazy/src/internal/wire"
@@ -19,9 +21,9 @@ func CallTool(desktop *Desktop, name string, arguments map[string]any) tool.Resu
 func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool.Result, error) {
 	switch name {
 	case "see":
-		image := true
-		if value, ok := arguments["image"].(bool); ok {
-			image = value
+		image, chosen := arguments["image"].(bool)
+		if !chosen {
+			image = desktop.host.CanSee() // or the person would be asked for one that may not be needed
 		}
 		display := 0
 		if value, given := arguments["display"]; given {
@@ -29,7 +31,11 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 				return tool.Result{}, notice.Errorf("display must be a whole number from 1")
 			}
 		}
-		return desktop.See(image, display)
+		result, err := desktop.See(image, display)
+		if !chosen && !image && desktop.options.Images && !strings.Contains(result.Text, noPicture) {
+			result.Text += "\n" + noPicture
+		}
+		return result, err
 	case "act":
 		image, _ := arguments["image"].(bool)
 		steps, err := parseSteps(arguments["steps"])
