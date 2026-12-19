@@ -58,6 +58,7 @@ type host interface {
 	DragMouse(point mac.Point)
 	Scroll(dx, dy float64)
 	Key(code uint16, modifiers uint64, down bool)
+	InsertText(pid int, element uintptr, text string) (bool, error)
 	TypeCharacter(units []uint16)
 	// ReleaseInputs lets go of anything still held down.
 	ReleaseInputs()
@@ -301,6 +302,35 @@ func (*MacHost) DragMouse(point mac.Point) { mac.DragMouse(point) }
 func (*MacHost) Scroll(dx, dy float64) { mac.Scroll(dx, dy) }
 
 func (*MacHost) Key(code uint16, modifiers uint64, down bool) { mac.Key(code, modifiers, down) }
+
+// Mark the caret without moving the physical mouse or changing focus.
+func showField(field mac.Ref) {
+	frame, ok := field.Frame()
+	if !ok || frame.Empty() {
+		return
+	}
+	point, ok := field.Caret()
+	if !ok || !frame.Contains(point) {
+		point = mac.Point{X: frame.X + min(10, frame.W/2), Y: frame.Y + min(18, frame.H/2)}
+	}
+	mac.MoveCompanion(point)
+}
+
+func (*MacHost) InsertText(pid int, element uintptr, text string) (bool, error) {
+	root := mac.AppElement(pid)
+	defer root.Release()
+	field := root.FocusedElement()
+	defer field.Release()
+	if field == 0 || field.Hash() != element || field.Info().Secure {
+		return false, notice.Errorf("The focused field changed before typing.")
+	}
+	showField(field)
+	inserted, err := field.InsertText(text)
+	if inserted {
+		showField(field)
+	}
+	return inserted, err
+}
 
 func (*MacHost) TypeCharacter(units []uint16) { mac.TypeCharacter(units) }
 

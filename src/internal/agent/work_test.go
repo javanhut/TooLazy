@@ -44,3 +44,23 @@ func TestDictationDoesNotSpeakOverNextPhrase(t *testing.T) {
 		t.Fatalf("got %q, %v", replies, err)
 	}
 }
+
+func TestGoalAfterShortcutReachesPlannerIntact(t *testing.T) {
+	const goal = "How many hours are in three days? Show me in the app for arithmetic."
+	a, requests := fakeModel(t, 3, screenshot, reply{200, toolCallReply}, reply{200, doneReply})
+	s := session.New(nil)
+	s.Add("new tab")
+	s.Add(goal)
+	s.Close()
+	quick := func(task string) (string, bool, error) { return "", task == "new tab", nil }
+	if err := Work(a, s, "", quick, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*requests) != 2 || a.Last.ToolCalls != 1 {
+		t.Fatalf("expected inspection and follow-up, got %v", a.Last)
+	}
+	msgs := (*requests)[0]["messages"].([]any)
+	if msgs[len(msgs)-1].(map[string]any)["content"] != goal {
+		t.Fatal("planner did not receive the original goal")
+	}
+}

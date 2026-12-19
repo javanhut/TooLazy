@@ -19,7 +19,7 @@ var shortcuts = map[string]string{
 	"go back": "cmd+[", "go forward": "cmd+]",
 	"new tab": "cmd+t", "close tab": "cmd+w", "close the tab": "cmd+w", "close this tab": "cmd+w", "reopen tab": "cmd+shift+t",
 	"next tab": "ctrl+tab", "previous tab": "ctrl+shift+tab",
-	"new window": "cmd+n", "next window": "cmd+`", "reload": "cmd+r", "refresh": "cmd+r",
+	"close window": "cmd+w", "close the window": "cmd+w", "close this window": "cmd+w", "new window": "cmd+n", "next window": "cmd+`", "reload": "cmd+r", "refresh": "cmd+r",
 	"undo": "cmd+z", "undo that": "cmd+z", "redo": "cmd+shift+z", "copy": "cmd+c", "copy that": "cmd+c", "paste": "cmd+v",
 	"select all": "cmd+a", "save": "cmd+s", "find": "cmd+f",
 	"zoom in": "cmd+=", "zoom out": "cmd+-", "full screen": "ctrl+cmd+f",
@@ -125,6 +125,44 @@ func (d *Desktop) named(name string) (id int, ok bool) {
 // one, and nothing has happened.
 func (d *Desktop) Quick(text string) (report string, done bool, err error) {
 	switch strings.Join(phrase.Words(text), " ") {
+	case "read the screen", "read my screen", "read screen", "read this field":
+		seen, err := d.See(false, 0)
+		if err != nil {
+			return "", true, err
+		}
+		if d.last.app.PID == 0 {
+			return "", true, notice.Errorf("%s", seen.Text)
+		}
+		info := d.last.focus.Info
+		if info.Secure {
+			return "The focused field is private.", true, nil
+		}
+		text := phrase.OneLine(info.Value)
+		if text == "" && d.last.opaque {
+			lines, err := d.windowText()
+			if err != nil {
+				return "", true, err
+			}
+			var visible []string
+			for _, line := range lines {
+				visible = append(visible, line.Text)
+			}
+			text = phrase.OneLine(strings.Join(visible, " "))
+		}
+		if text == "" {
+			var parts []string
+			for n := 1; n <= len(d.last.elements); n++ {
+				el := d.last.elements[n]
+				if label := phrase.OneLine(phrase.OrElse(el.Label, el.Value)); label != "" && label != "(hidden)" {
+					parts = append(parts, label)
+				}
+				if len(parts) >= 8 {
+					break
+				}
+			}
+			text = strings.Join(parts, ", ")
+		}
+		return d.last.app.Name + ". " + phrase.Clipped(phrase.OrElse(text, "No readable text in this window."), 500), true, nil
 	case "clear the screen", "clear the drawings", "clear drawings", "clear the notes":
 		result, err := d.Show(nil, 0)
 		return result.Text, true, err
@@ -139,14 +177,22 @@ func (d *Desktop) Quick(text string) (report string, done bool, err error) {
 		if !ok && verb != "click" && verb != "tap" && verb != "press" && verb != "hit" {
 			return "", false, nil
 		}
-		if _, err := d.See(false, 0); err != nil {
+		seen, err := d.See(false, 0)
+		if err != nil {
 			return "", true, err
+		}
+		if d.last.app.PID == 0 {
+			return "", true, notice.Errorf("%s", seen.Text)
 		}
 		if step, ok = d.quickStep(text); !ok {
 			return "", false, nil
 		}
 	}
-	result, err := d.Act([]Step{step}, false, 0)
+	return d.quickAction(step)
+}
+
+func (d *Desktop) quickAction(step Step) (report string, done bool, err error) {
+	result, err := d.act([]Step{step}, false, 0, false)
 	if err != nil {
 		return "", true, err
 	}

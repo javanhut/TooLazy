@@ -444,6 +444,8 @@ static void place_around(void) {
         frame.origin.x = NSMidX(sloth) > NSMidX(screen) ? NSMaxX(sloth) - frame.size.width : NSMinX(sloth);
         BOOL above = NSMaxY(sloth) + frame.size.height + 50 < NSMaxY(screen);
         frame.origin.y = above ? NSMaxY(sloth) + 4 + index * 44 : NSMinY(sloth) - frame.size.height - 4 - index * 44;
+        frame.origin.x = MAX(NSMinX(screen), MIN(frame.origin.x, NSMaxX(screen) - frame.size.width));
+        frame.origin.y = MAX(NSMinY(screen), MIN(frame.origin.y, NSMaxY(screen) - frame.size.height));
         [panels[index] setFrameOrigin:frame.origin];
     }
 }
@@ -456,8 +458,8 @@ static void show_caption(void) {
     }
     if (![gCaption.stringValue isEqualToString:text]) {
         gCaption.stringValue = text;
-        NSSize size = [gCaption.cell cellSizeForBounds:NSMakeRect(0, 0, 256, 54)];
-        size = NSMakeSize(ceil(size.width), MIN(ceil(size.height), 54));
+        NSSize size = [gCaption.cell cellSizeForBounds:NSMakeRect(0, 0, 360, 224)];
+        size = NSMakeSize(ceil(size.width), MIN(ceil(size.height), 224));
         gCaption.frame = NSMakeRect(12, 7, size.width, size.height);
         [gCaptionPanel setContentSize:NSMakeSize(size.width + 24, size.height + 14)];
     }
@@ -516,7 +518,8 @@ void tl_widget_init(int can_listen, int can_ask) {
         bubble.layer.backgroundColor = [NSColor.blackColor colorWithAlphaComponent:0.82].CGColor;
         bubble.layer.cornerRadius = 12;
         gCaption = [[NSTextField wrappingLabelWithString:@""] retain];
-        gCaption.font = [NSFont systemFontOfSize:13];
+        gCaption.font = [NSFont systemFontOfSize:14];
+        gCaption.preferredMaxLayoutWidth = 360;
         gCaption.textColor = NSColor.whiteColor;
         gCaption.selectable = NO;
         [bubble addSubview:gCaption];
@@ -650,10 +653,29 @@ int tl_widget_render(const tl_widget_state *state, double time, int width, int h
         [ring stroke];
     }
     oval(middle, middle, 26, 26, [shade(0xF08A24) colorWithAlphaComponent:0.28]);
-    oval(middle + 17, middle + 20, 17, 15, shade(0xA58467));
+    // A high-contrast pointer. Its tip is the exact action target.
+    NSBezierPath *arrow = [NSBezierPath bezierPath];
+    [arrow moveToPoint:NSMakePoint(middle, middle)];
+    [arrow lineToPoint:NSMakePoint(middle + 4, middle + 23)];
+    [arrow lineToPoint:NSMakePoint(middle + 10, middle + 16)];
+    [arrow lineToPoint:NSMakePoint(middle + 16, middle + 27)];
+    [arrow lineToPoint:NSMakePoint(middle + 22, middle + 24)];
+    [arrow lineToPoint:NSMakePoint(middle + 16, middle + 13)];
+    [arrow lineToPoint:NSMakePoint(middle + 25, middle + 12)];
+    [arrow closePath];
+    arrow.lineJoinStyle = NSLineJoinStyleRound;
+    arrow.lineWidth = 5;
+    [shade(0x2B1D16) setStroke];
+    [arrow stroke];
+    arrow.lineWidth = 3;
+    [NSColor.whiteColor setStroke];
+    [arrow stroke];
+    [shade(0xF08A24) setFill];
+    [arrow fill];
+    oval(middle - 17, middle + 20, 17, 15, shade(0xA58467));
     for (int claw = 0; claw < 3; claw++) {
-        curve(NSMakePoint(middle + 11 + claw * 5, middle + 15 - claw), NSMakePoint(middle + 9 + claw * 5, middle + 12 - claw),
-              NSMakePoint(middle + 8 + claw * 5, middle + 10 - claw), NSMakePoint(middle + 8 + claw * 5, middle + 8 - claw), 2.5,
+        curve(NSMakePoint(middle - 11 - claw * 5, middle + 15 - claw), NSMakePoint(middle - 9 - claw * 5, middle + 12 - claw),
+              NSMakePoint(middle - 8 - claw * 5, middle + 10 - claw), NSMakePoint(middle - 8 - claw * 5, middle + 8 - claw), 2.5,
               shade(0x2B1D16));
     }
 }
@@ -693,7 +715,7 @@ static void show_paw(double x, double y, BOOL click) {
             });
         }
         // It's a sign that the AI is using the pointer, so it goes soon after.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3000 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             if (move == gPawMoves) [gPawPanel orderOut:nil];
         });
     });

@@ -48,6 +48,7 @@ Options
   --no-widget        Don't show the sloth. The menu bar item stays
 
 With run
+  --direct           Run desktop commands without a chat model
   --model NAME       Use this model instead of opening the model picker
   --provider NAME    openai: any server with OpenAI's chat format, such as Ollama or
                      llama.cpp (default). claude: Anthropic's API, or one like it
@@ -56,9 +57,9 @@ With run
   --local            Refuse unless the model provably runs on this Mac
   --effort LEVEL     How hard the model thinks, for models that know this
   --max-turns N      Give up after N model calls. Default: 50
-  --voice            Start with the microphone on, and speak the answers. With doctor:
-                     include these permissions
-  --speak            Speak the answers even while the microphone is off
+  --voice            Listen and show answers beside the sloth. With doctor:
+                     include Microphone permission
+  --speak            Also speak answers aloud with Phonon
   --metrics FILE     Add a line of JSON about speed and outcome per task
 
 ` + "`run` sends the key in TOOLAZY_API_KEY, if set, to the model server."
@@ -73,6 +74,7 @@ type command struct {
 	effort   string
 	local    bool
 	maxTurns int
+	direct   bool
 	voice    bool
 	speak    bool
 	noWidget bool
@@ -138,6 +140,8 @@ func parseCommand(arguments []string) (command, error) {
 				return parsed, notice.Errorf("--display needs a number from 1")
 			}
 			parsed.options.Display = display
+		case "--direct":
+			parsed.direct = true
 		case "--voice":
 			parsed.voice = true
 		case "--metrics":
@@ -160,6 +164,9 @@ func parseCommand(arguments []string) (command, error) {
 	case "doctor", "mcp", "see", "displays", "help", "--help", "-h", "run":
 	default:
 		return parsed, notice.Errorf("Unknown command %s\n\n%s", parsed.name, usage)
+	}
+	if parsed.direct && parsed.name != "run" {
+		return parsed, notice.Errorf("--direct only works with run")
 	}
 	if parsed.name != "run" && (parsed.speak || parsed.local || parsed.effort != "" || parsed.metrics != "" || (parsed.voice && parsed.name != "doctor")) {
 		return parsed, notice.Errorf("--voice, --speak, --local, --effort and --metrics only work with run")
@@ -333,7 +340,8 @@ func serveMCP(parsed command) {
 }
 
 func runTasks(parsed command) error {
-	if parsed.model == "" {
+	direct := parsed.direct
+	if !direct && parsed.model == "" {
 		models, err := provider.Models(context.Background(), parsed.provider, parsed.baseURL, parsed.local)
 		if err != nil {
 			return err
@@ -345,17 +353,25 @@ func runTasks(parsed command) error {
 		}
 	}
 	requests := 0
-	chat, err := provider.New(parsed.provider, parsed.baseURL, parsed.model, parsed.effort, &requests)
-	if err != nil {
-		return err
-	}
-	if err := settle(context.Background(), &parsed); err != nil {
-		return err
+	var chat provider.Provider
+	var err error
+	if direct {
+		notice.Logf("Direct desktop control. Try “open Raven Terminal”, “new tab”, “type hello” or “read my screen”.")
+	} else {
+		chat, err = provider.New(parsed.provider, parsed.baseURL, parsed.model, parsed.effort, &requests)
+		if err != nil {
+			return err
+		}
+		if err := settle(context.Background(), &parsed); err != nil {
+			return err
+		}
 	}
 	mac.ShowStatus(true)
 	control := session.New(mac.SetStatus)
 	control.Doing(session.Idle)
-	voice := &voice.Voice{Ear: voice.MacEar{}, Mouth: voice.MacMouth{}, Session: control, AloudAlways: parsed.speak || parsed.voice}
+	audio := &voice.Local{ListenOnly: !parsed.speak}
+	defer audio.Close()
+	voice := &voice.Voice{Ear: audio, Mouth: audio, Session: control, AloudAlways: parsed.speak, OnScreenOnly: !parsed.speak}
 	sloth := &avatar.Avatar{Session: control, Voice: voice}
 	voice.Caption = sloth.Caption
 	if !parsed.noWidget {
@@ -372,7 +388,11 @@ func runTasks(parsed command) error {
 		return notice.Errorf("TooLazy can't start without this permission.")
 	}
 	control.Doing(session.Idle)
-	go mac.PrepareSpeech()
+	if parsed.speak {
+		notice.Logf("Phonon speech output is on.")
+	} else if parsed.voice {
+		notice.Logf("Listening with local lfm3-audio. Replies appear on screen. Use --speak for spoken replies.")
+	}
 	if parsed.voice {
 		if err := voice.SetListening(true); err != nil {
 			notice.Logf("Couldn't start listening: %v. You can still type tasks.", err)
@@ -384,6 +404,9 @@ func runTasks(parsed command) error {
 		mac.ShowWidget(true, true)
 	}
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
+	if !parsed.noWidget {
+		engine.Reading = sloth.Caption
+	}
 	worker := agent.New(chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
 		return desktop.CallTool(engine, name, arguments)
 	})
@@ -394,7 +417,11 @@ func runTasks(parsed command) error {
 	} else {
 		go readTasks(control, os.Stdin, true)
 	}
-	err = agent.Work(worker, control, parsed.metrics, engine.Quick, voice.Say)
+	quick := engine.Quick
+	if direct {
+		quick = engine.Direct
+	}
+	err = agent.Work(worker, control, parsed.metrics, quick, voice.Say)
 	voice.Finish()
 	return err
 }

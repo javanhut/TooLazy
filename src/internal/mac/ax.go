@@ -53,6 +53,13 @@ func (r Ref) Children() Ref { return Ref(C.tl_ax_children(r.c())) }
 // expose nothing, to describe their interface.
 func (r Ref) EnableManualAccessibility() { C.tl_ax_enable_manual_accessibility(r.c()) }
 
+// Caret returns the lower edge of the insertion point when available.
+func (r Ref) Caret() (Point, bool) {
+	var x, y C.double
+	ok := C.tl_caret(r.c(), &x, &y) != 0
+	return Point{float64(x), float64(y)}, ok
+}
+
 // PID is the process an element belongs to, or 0 if unknown.
 func (r Ref) PID() int { return int(C.tl_ax_pid(r.c())) }
 

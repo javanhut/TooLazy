@@ -13,7 +13,7 @@
 package mac
 
 // #cgo CFLAGS: -I${SRCDIR}
-// #cgo LDFLAGS: -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework Carbon -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework QuartzCore -framework AVFoundation -framework Speech
+// #cgo LDFLAGS: -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework Carbon -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework QuartzCore -framework AVFoundation -framework Vision
 // #cgo LDFLAGS: -Wl,-sectcreate,__TEXT,__info_plist,${SRCDIR}/Info.plist
 // #include "mac.h"
 import "C"

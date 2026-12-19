@@ -26,13 +26,12 @@ var (
 	Accessibility = Permission{"Accessibility", "read the interface, click and type", "Accessibility", false, true}
 	Recording     = Permission{"Screen Recording", "see the screen", "ScreenCapture", true, true}
 	Microphone    = Permission{"Microphone", "hear you", "Microphone", false, false}
-	Recognition   = Permission{"Speech Recognition", "turn what you say into text, on this Mac", "SpeechRecognition", false, false}
 
 	// ToAct is needed to do anything at all. ToSee is only for pictures, so it's
 	// asked for once one is needed.
 	ToAct    = []Permission{Accessibility}
 	ToSee    = []Permission{Recording}
-	ToListen = []Permission{Microphone, Recognition}
+	ToListen = []Permission{Microphone}
 )
 
 // Itself is the Launcher when TooLazy has permissions of its own.
@@ -72,7 +71,7 @@ func (Mac) State(wanted Permission) mac.Consent {
 	case Microphone:
 		return mac.MicrophoneConsent()
 	default:
-		return mac.SpeechConsent()
+		return mac.Refused
 	}
 }
 
@@ -84,8 +83,6 @@ func (Mac) Ask(wanted Permission) {
 		mac.RequestScreenRecording()
 	case Microphone:
 		mac.RequestMicrophone()
-	case Recognition:
-		mac.RequestSpeech()
 	}
 }
 
@@ -142,7 +139,7 @@ func SetUp(on privacy, needed []Permission, patience time.Duration, say func(str
 func obtain(on privacy, wanted Permission, launcher string, patience time.Duration, say func(string)) bool {
 	// A terminal may lack the usage descriptions macOS requires. Asking
 	// under that identity can terminate the process before Go gets an error.
-	if (wanted == Microphone || wanted == Recognition) && launcher != Itself && on.State(wanted) == mac.NotAsked {
+	if wanted == Microphone && launcher != Itself && on.State(wanted) == mac.NotAsked {
 		say("To request voice permissions, use imlazy run or install TooLazy.app and run toolazy run --voice.")
 		return false
 	}

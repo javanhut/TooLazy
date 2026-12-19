@@ -5,8 +5,7 @@ has the evidence: what isn't built, what isn't tested for real, and what was mea
 Keep the details there. When closing a gap, record the environment and the result, and
 keep private content out of reports.
 
-"Done" means implemented and passing on a simulated Mac. Nothing has passed the live
-tests yet.
+"Done" means implemented and passing on a simulated Mac. See Feature gaps for live checks on macOS.
 
 ## Done
 
@@ -40,6 +39,6 @@ tests yet.
 2. Try the microphone, starting with the risk named in the feature gaps.
 3. Connect real clients (Claude, Cursor) and real hosted models, one task each.
 4. A signed app, so permissions belong to TooLazy.
-5. Connect the local speech models, then a realtime one.
+5. Measure local speech latency and echo, then connect a realtime model.
 6. Pointer speeds, more kinds of drawing, a global shortcut.
 7. Windows and Linux; see [Portability gaps](PORTABILITY_GAPS.md).

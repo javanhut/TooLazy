@@ -8,11 +8,11 @@ import "errors"
 // AudioRate is how many samples a second all raw audio has. It's one channel.
 const AudioRate = C.TL_AUDIO_RATE
 
-// StartAudio starts playing, and recording if asked. echoes means the microphone
+// StartAudio starts the requested input and output. echoes means the microphone
 // may pick up what's played. Starting again replaces the first.
-func StartAudio(microphone bool) (echoes bool, err error) {
+func StartAudio(microphone, playback bool) (echoes bool, err error) {
 	var reason [errorMax]C.char
-	switch C.tl_audio_start(flag(microphone), &reason[0], errorMax) {
+	switch C.tl_audio_start(flag(microphone), flag(playback), &reason[0], errorMax) {
 	case 0:
 		return false, errors.New(C.GoString(&reason[0]))
 	case 2:

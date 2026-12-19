@@ -128,3 +128,19 @@ func TestVoiceConversationDrivesTheMac(t *testing.T) {
 		t.Errorf("the model heard %v", last)
 	}
 }
+
+func TestSpokenDictationTypesWithoutModel(t *testing.T) {
+	c := converse(t, "http://127.0.0.1:1")
+	c.ear.Hear("Start dictation.", time.Time{})
+	eventually(t, "entering dictation", func() bool { text, _ := c.ear.Heard(); return text == "" })
+	const want = "The sloth is typing."
+	c.ear.Hear(want, time.Time{})
+	eventually(t, "typing the transcript", func() bool { return len(c.fake.did("type ")) == len(want) })
+	got := ""
+	for _, entry := range c.fake.did("type ") {
+		got += entry[len("type "):]
+	}
+	if got != want {
+		t.Fatalf("typed %q", got)
+	}
+}

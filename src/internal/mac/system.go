@@ -14,13 +14,12 @@ import (
 func CanUseAccessibility() bool { return C.tl_trusted_ax() != 0 }
 func CanRecordScreen() bool     { return C.tl_trusted_screen() != 0 }
 
-// RequestAccessibility, RequestScreenRecording, RequestMicrophone and RequestSpeech
+// RequestAccessibility, RequestScreenRecording and RequestMicrophone
 // have macOS ask the person, and return at once. Only they can answer. macOS asks
 // about some of these once, and after that only System Settings can change them.
 func RequestAccessibility()   { C.tl_request_ax() }
 func RequestScreenRecording() { C.tl_request_screen() }
 func RequestMicrophone()      { C.tl_request_microphone() }
-func RequestSpeech()          { C.tl_request_speech() }
 
 // Launcher is the app that started us, going by our parent processes. macOS
 // attributes our permissions to it, unless Itself. "" if there's none, as over SSH.

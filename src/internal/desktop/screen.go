@@ -52,7 +52,10 @@ type settling struct{ quiet, appear, limit, blind time.Duration }
 
 var (
 	betweenSteps = settling{60 * time.Millisecond, 60 * time.Millisecond, 800 * time.Millisecond, 250 * time.Millisecond}
-	afterBatch   = settling{100 * time.Millisecond, 150 * time.Millisecond, 1500 * time.Millisecond, 500 * time.Millisecond}
+	// A continuously animating display mustn't hold a direct command for 1.5 s.
+	afterLaunch = settling{300 * time.Millisecond, 300 * time.Millisecond, 300 * time.Millisecond, 300 * time.Millisecond}
+	afterQuick  = settling{40 * time.Millisecond, 85 * time.Millisecond, 180 * time.Millisecond, 150 * time.Millisecond}
+	afterBatch  = settling{100 * time.Millisecond, 150 * time.Millisecond, 1500 * time.Millisecond, 500 * time.Millisecond}
 )
 
 // wait returns once the screen has reacted to something done at start and then
@@ -72,4 +75,28 @@ func (s settling) done(now, start, lastChange time.Time) bool {
 		return now.Sub(lastChange) >= s.quiet
 	}
 	return elapsed >= s.appear
+}
+
+// Restrict recognition to the front window on the selected display. The
+// captured frame already excludes apps outside the session's allowlist.
+func (d *Desktop) windowText() ([]mac.PixelText, error) {
+	if !d.sees || d.last.frame == nil || !d.options.Images || d.last.focus.Info.Secure {
+		return nil, nil
+	}
+	bounds := d.last.focus.Frame.Intersection(d.screen.Bounds)
+	if bounds.Empty() {
+		return nil, nil
+	}
+	x, y := d.screen.pixel(mac.Point{X: bounds.X, Y: bounds.Y})
+	right, bottom := d.screen.pixel(mac.Point{X: bounds.X + bounds.W, Y: bounds.Y + bounds.H})
+	rect := image.Rect(x, y, right, bottom).Intersect(d.last.frame.Bounds())
+	if rect.Empty() {
+		return nil, nil
+	}
+	lines, err := mac.ReadPixels(d.last.frame.SubImage(rect))
+	for i := range lines {
+		lines[i].X = bounds.X + lines[i].X*bounds.W
+		lines[i].Y = bounds.Y + lines[i].Y*bounds.H
+	}
+	return lines, err
 }

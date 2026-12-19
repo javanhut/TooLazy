@@ -39,6 +39,9 @@ func TestWidgetMicrophone(t *testing.T) {
 		t.Errorf("while working: %+v", got)
 	}
 	control.Pause()
+	if got := sloth.widget(time.Now().Add(time.Minute)); !strings.Contains(got.Caption, "resume") {
+		t.Errorf("missing voice instructions while paused: %+v", got)
+	}
 	if got := look(); got.Mood != mac.Paused || !got.Microphone {
 		t.Errorf("paused: %+v", got)
 	}

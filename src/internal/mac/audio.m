@@ -67,7 +67,7 @@ void tl_audio_stop(void) {
         if (records) [engine.inputNode removeTapOnBus:0];
         [player stop];
         [engine stop];
-        if (records) [engine.inputNode setVoiceProcessingEnabled:NO error:NULL];
+        if (records && player) [engine.inputNode setVoiceProcessingEnabled:NO error:NULL];
         [player release];
         [engine release];
     }
@@ -79,8 +79,8 @@ static int fail_start(AVAudioEngine *engine, char *error, int capacity, const ch
     return 0;
 }
 
-// Builds an engine that plays, and hands it over once it runs.
-static int start(int microphone, BOOL offline, char *error, int capacity) {
+// Builds an engine for input, output or both, and hands it over once it runs.
+static int start(int microphone, BOOL playback, BOOL offline, char *error, int capacity) {
     if (gAudioLock == nil) {
         gAudioLock = [[NSLock alloc] init];
         gRecorded = [[NSMutableData alloc] init];
@@ -96,7 +96,7 @@ static int start(int microphone, BOOL offline, char *error, int capacity) {
         return fail_start(engine, error, capacity, failure.localizedDescription.UTF8String);
     }
     if (microphone) {
-        cancels_echo = [engine.inputNode setVoiceProcessingEnabled:YES error:NULL];
+        if (playback) cancels_echo = [engine.inputNode setVoiceProcessingEnabled:YES error:NULL];
         AVAudioFormat *format = [engine.inputNode outputFormatForBus:0];
         if (format.sampleRate <= 0 || format.channelCount == 0) {
             return fail_start(engine, error, capacity, "there is no microphone");
@@ -118,9 +118,12 @@ static int start(int microphone, BOOL offline, char *error, int capacity) {
                                         }
                                     }];
     }
-    AVAudioPlayerNode *player = [[AVAudioPlayerNode alloc] init];
-    [engine attachNode:player];
-    [engine connect:player to:engine.mainMixerNode format:play_format()];
+    AVAudioPlayerNode *player = nil;
+    if (playback) {
+        player = [[AVAudioPlayerNode alloc] init];
+        [engine attachNode:player];
+        [engine connect:player to:engine.mainMixerNode format:play_format()];
+    }
     [engine prepare];
     if (![engine startAndReturnError:&failure]) {
         if (microphone) [engine.inputNode removeTapOnBus:0];
@@ -136,20 +139,20 @@ static int start(int microphone, BOOL offline, char *error, int capacity) {
     return cancels_echo ? 1 : 2;
 }
 
-int tl_audio_start(int microphone, char *error, int capacity) {
+int tl_audio_start(int microphone, int playback, char *error, int capacity) {
     @autoreleasepool {
         if (microphone && !tl_ask_for_microphone()) {
             tl_copy(error, (size_t)capacity, "macOS hasn't granted Microphone access to the app that started toolazy");
             return 0;
         }
-        return start(microphone, NO, error, capacity);
+        return start(microphone, playback, NO, error, capacity);
     }
 }
 
 int tl_audio_start_offline(void) {
     @autoreleasepool {
         char ignored[8];
-        return start(0, YES, ignored, sizeof ignored);
+        return start(0, YES, YES, ignored, sizeof ignored);
     }
 }
 

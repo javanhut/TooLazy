@@ -61,3 +61,20 @@ func TestQuickCommands(t *testing.T) {
 		t.Error("picked one of two buttons with the same name")
 	}
 }
+
+func TestReadScreenPointsWithoutMovingMouse(t *testing.T) {
+	f := newFake()
+	f.focused.Info.Value = "The sloth is typing."
+	d := bench(t, f, Options{})
+	var caption string
+	d.Reading = func(s string) { caption = s }
+	report, done, err := d.Quick("Read my screen.")
+	if !done || err != nil || !strings.Contains(report, f.focused.Info.Value) || !strings.Contains(caption, "Reading") || len(f.paw) != 1 || len(f.did("move")) != 0 {
+		t.Fatalf("report %q, caption %q, pointer %q, error %v", report, caption, f.paw, err)
+	}
+	f.focused.Info.Secure = true
+	report, _, err = d.Quick("Read my screen.")
+	if err != nil || strings.Contains(report, f.focused.Info.Value) {
+		t.Fatalf("private field: %q, %v", report, err)
+	}
+}

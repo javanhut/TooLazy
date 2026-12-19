@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -118,4 +119,48 @@ func TestDictationQueuesWhileTyping(t *testing.T) {
 		t.Fatalf("interrupted=%v, queued=%q", s.Spoken(), s.Waiting())
 	}
 	s.Done()
+}
+
+type unavailableRecognizer struct{ voicetest.Ear }
+
+func (*unavailableRecognizer) Problem() error {
+	return errors.New("lfm3-audio unavailable")
+}
+
+func TestRecognitionFailureShowsRecovery(t *testing.T) {
+	ear := &unavailableRecognizer{}
+	captions := make(chan string, 1)
+	v := &Voice{Ear: ear, Mouth: &voicetest.Mouth{}, Session: session.New(nil), Caption: func(text string) { captions <- text }}
+	if err := v.SetListening(true); err != nil {
+		t.Fatal(err)
+	}
+	defer v.SetListening(false)
+	select {
+	case msg := <-captions:
+		if msg != ear.Problem().Error() || v.Listening() || ear.On {
+			t.Fatalf("caption %q, microphone on %v", msg, ear.On)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no recovery instructions")
+	}
+}
+
+func TestSilentRepliesStreamWithoutSpeaking(t *testing.T) {
+	mouth := &voicetest.Mouth{}
+	var caption string
+	v := Voice{on: true, OnScreenOnly: true, Mouth: mouth, Caption: func(text string) { caption = text }}
+	v.Begin()
+	v.Hear("Opened ")
+	if caption != "Opened " {
+		t.Fatalf("waiting for a sentence: %q", caption)
+	}
+	v.Hear("Calculator. The answer is 12.")
+	v.End()
+	if caption != "Opened Calculator. The answer is 12." || v.Reached() != caption || len(mouth.All()) > 0 {
+		t.Fatalf("caption %q, reached %q, spoken %q", caption, v.Reached(), mouth.All())
+	}
+	v.Say("Next result.")
+	if caption != "Next result." || mouth.Saying() {
+		t.Fatalf("caption %q, speaking %v", caption, mouth.Saying())
+	}
 }

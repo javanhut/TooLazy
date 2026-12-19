@@ -20,7 +20,5 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>TooLazy listens for what you want it to do while its microphone is on.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>TooLazy turns what you say into text, on this Mac, while its microphone is on.</string>
 </dict>
 </plist>

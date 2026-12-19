@@ -159,6 +159,8 @@ void tl_mouse_drag(double x, double y);
 void tl_scroll(double dx, double dy);
 void tl_key(uint16_t code, uint64_t flags, int down);
 // Types one character's UTF-16 units, pressing and releasing once.
+int tl_caret(CFTypeRef element, double *x, double *y);
+int tl_insert_text(CFTypeRef element, const uint16_t *units, int count);
 void tl_type_utf16(const uint16_t *units, int count);
 // Splits text into characters as a person sees them, so an emoji made of several
 // code points stays whole. lengths needs room for count entries and receives the
@@ -193,6 +195,7 @@ int tl_screen_start(uint32_t display, const int *pids, int count, int width, int
 int tl_screen_refresh(const int *pids, int count, char *error, int capacity);
 // Copies the newest frame into dst as tightly packed RGBA. 1 on success, 0 if
 // there is none of that size.
+int tl_read_pixels(const unsigned char *data, int length, char *out, int capacity);
 int tl_screen_copy(unsigned char *dst, int width, int height);
 // When the screen last changed, as seconds since 1970; 0 if it never has.
 double tl_screen_last_change(void);
@@ -245,38 +248,11 @@ int tl_status_poll(char *text, int capacity);
 
 // MARK: Voice
 
-// Asks for permission if needed and starts listening. Recognition only ever runs
-// on this Mac. 0 is failure, and error says why; 1 is listening; 2 is listening,
-// but unable to tell the person's voice from our own.
-int tl_voice_start(char *error, int capacity);
-// What has been heard since the last tl_voice_next, and when that last changed.
-double tl_voice_heard(char *out, int capacity);
-// Starts a new utterance.
-void tl_voice_next(void);
-// Empty if listening still works, else why it stopped.
-void tl_voice_problem(char *out, int capacity);
-// Turns the microphone off.
-void tl_voice_stop(void);
 // Whether the person allowed it, without asking them: 0 not asked yet, 1 denied or
 // restricted, 2 allowed.
 int tl_microphone_permission(void);
-int tl_speech_permission(void);
 // Have macOS ask the person. They return at once.
 void tl_request_microphone(void);
-void tl_request_speech(void);
-// How loud the microphone is now, from 0 to 1.
-double tl_voice_level(void);
-
-// Queues text to be spoken and returns its number, counted from 1. volume is 0 to 1.
-int tl_say(const char *text, double volume);
-void tl_say_stop(void);
-int tl_saying(void);
-// The number of what is being spoken, or was last, and how many UTF-16 units of it
-// have been.
-void tl_say_position(int *number, int *units);
-// Loads the voice, because the first words otherwise take most of a second.
-void tl_say_prepare(void);
-
 // MARK: Raw audio, for models that listen and speak themselves
 //
 // Everything is one channel of 16-bit samples, TL_AUDIO_RATE a second.
@@ -286,7 +262,7 @@ void tl_say_prepare(void);
 // microphone: 1 to record too, asking for permission if needed. 0 is failure, and
 // error says why; 1 is started; 2 is started, but the microphone may pick up what
 // is played. Starting again with another choice replaces the first.
-int tl_audio_start(int microphone, char *error, int capacity);
+int tl_audio_start(int microphone, int playback, char *error, int capacity);
 void tl_audio_stop(void);
 // Takes up to capacity recorded samples and returns how many.
 int tl_audio_read(int16_t *out, int capacity);

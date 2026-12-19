@@ -23,7 +23,7 @@ To give Accessibility or Screen Recording, drag TooLazy's icon into the list: To
 | --- | --- |
 | Accessibility | At the start. Nothing works without it. |
 | Screen Recording | Once the AI asks for a picture, or wants to click at a position instead of on something in the list. It works from the list until then, and goes on without waiting. It takes effect the next time you run toolazy. |
-| Microphone, Speech Recognition | The first time you turn the microphone on. |
+| Microphone | The first time you turn the microphone on. |
 
 ## Use it
 
@@ -51,7 +51,7 @@ What TooLazy reads off the screen goes to that app's model. On the first call, m
 
 ```sh
 # Ollama, the default. --local refuses any model that doesn't provably run on this Mac.
-toolazy run --local --model gemma4 "Make a new note in TextEdit that says hello"
+toolazy run --local --model ornith-1.5:9b "Make a new note in TextEdit that says hello"
 
 # llama.cpp. Its server needs --jinja for tool calls, and --mmproj for pictures.
 toolazy run --local --base-url http://localhost:8080/v1 --model any "..."
@@ -74,8 +74,8 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 | ---------------- | ------------------------------------------------------------------------------------------- |
 | `--app TextEdit` | Only see and use that app. Repeat for several.                                              |
 | `--display 2`    | Use another display. `toolazy displays` lists them, and the AI can switch by itself.        |
-| `--voice`        | Start with the microphone on, and speak the answers.                                        |
-| `--speak`        | Speak the answers even while the microphone is off.                                         |
+| `--voice`        | Listen for tasks and show replies on screen.                                        |
+| `--speak`        | Read replies aloud using local Phonon.                                         |
 | `--local`        | Refuse a model that doesn't provably run on this Mac.                                       |
 | `--effort LEVEL` | How hard the model thinks, if it knows this setting.                                        |
 | `--no-widget`    | Don't show the sloth.                                                                       |
@@ -85,18 +85,28 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 
 ### Voice
 
-From the checkout, `imlazy run` builds and starts `.build/TooLazy Dev.app` with `--voice`. Give **TooLazy Dev** Accessibility, Microphone and Speech Recognition access. The development app has separate permissions from the installed app. After a changed ad-hoc build, you may need to remove the old Accessibility entry and add the new one. To start with the microphone off, use `sh scripts/run.sh run`.
+From the checkout, `imlazy run` builds and starts `.build/TooLazy Dev.app` with the microphone on. Give **TooLazy Dev** Accessibility, Microphone and Screen Recording access. The development app has separate permissions from the installed app. The script reuses the signed app when the Go build ID, metadata and signer match. To start with the microphone off and choose a model, use `sh scripts/run.sh run`.
+
+The development launcher uses local `ornith-1.5:9b` through Ollama. Create its smaller context profile once with `ollama create toolazy-ornith:16k -f scripts/Modelfile`. This reserves less memory for the planner while the microphone and transcription model are running. Describe the outcome you want in your own words. Simple shortcuts run immediately. For other requests the model can inspect the screen, choose actions and check their results. Use `imlazy run -- --model NAME` for another local model or `sh scripts/run.sh run --direct` for keyboard-only commands with no planner.
+
+To keep permissions across source edits, run `sh scripts/dev-key.sh` once if you have no Apple signing identity. It creates a non-exportable local signing key in your login keychain without changing system trust. The first launch with the new signature needs fresh approval. If the old Accessibility entry is still checked, remove it and drag in the new app. Keep the key for subsequent builds.
+
+The development launcher uses `TOOLAZY_SIGN_IDENTITY` if set, then the dedicated local key, then an Apple development or distribution identity. With none available, it falls back to ad-hoc signing and changed builds can require permission again.
+
+Voice uses Ollama at `127.0.0.1:11434` independently of the chat provider. Run `ollama pull phonon` for speech output and `ollama pull lfm3-audio` for transcription. Apple Dictation, Siri and Speech Recognition permission are unnecessary.
 
 For dictation, click in a text field, say “start dictation”, pause, then speak. Say “stop dictation” to return to voice commands. Successful typing stays silent so you can keep speaking.
 
-Press the sloth's microphone, or start with `--voice`. It keeps listening while it works, until you press the button again or say "stop listening". The button is red while it listens. The first time, macOS asks for Microphone and Speech Recognition permission.
+Press the sloth's microphone, or start with `--voice`. It keeps listening while it works, until you press the button again or say "stop listening". The button is red while it listens. The first time, macOS asks for Microphone permission.
 
-- **Speech is recognized on your Mac only.** If it can't be for your language, voice doesn't start. The text of what you say does go to the model you chose.
-- **Say what to do, and it does it.** It answers aloud, sentence by sentence, while the model is still writing.
+- **Speech is recognized on your Mac only.** The chat model receives transcribed tasks. Dictated typing uses the local quick command path.
+- **Say what to do, and it does it.** Replies appear beside the sloth as the model writes. Use `imlazy run -- --speak` for spoken replies.
 - **Talk over it** to silence it. What you say reaches the model at once, and steps that haven't run yet don't.
 - **"Stop", "pause", "resume"** and "be quiet" work at any time.
 - **"Start dictation"** types what you say, until "stop dictation".
 - **Approvals always take a click**, because any video could say "allow".
+
+Say “read my screen” outside dictation to display the front app and up to 500 characters of focused text, or a short list of controls. This uses Accessibility and stays local. With Screen Recording enabled, TooLazy also reads visible text from the front window when the app exposes few controls. It skips focused fields marked private.
 
 ### Quick commands
 
@@ -104,7 +114,7 @@ Plain commands run at once, without a model, spoken or typed: "open Safari", "sw
 
 ### The sloth
 
-It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on. A paw follows the AI's pointer, with a ring where it clicks.
+It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on. An orange pointer with a paw marks the focused area during screen reads, follows the caret in supported text fields and shows a ring on clicks. It fades after three seconds. Reading and typing leave your mouse in place.
 
 ## How it stays quick
 
@@ -135,7 +145,7 @@ These are rules of thumb, not a sandbox. They can't know that a harmless-looking
 
 - One display at a time.
 - With apps that draw their own interface (games, some creative tools), the model needs vision, and each kind of step needs your approval once.
-- The model gets pictures and text, not live video or sound. Voice is turned into text on your Mac, and answers back into speech.
+- The model gets pictures and text, not live video or sound. Voice is turned into text on your Mac, and speech output is optional.
 - Much of this has only been tested on a simulated Mac. [Feature gaps](docs/FEATURE_GAPS.md) says exactly what has and hasn't.
 
 ## Develop

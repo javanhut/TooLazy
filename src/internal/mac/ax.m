@@ -74,6 +74,41 @@ CFTypeRef tl_ax_windows(CFTypeRef app) { return copy_attribute(app, kAXWindowsAt
 
 CFTypeRef tl_ax_focused_element(CFTypeRef app) { return copy_attribute(app, kAXFocusedUIElementAttribute); }
 
+// Text ranges and their bounds are in the focused app's own coordinate system
+// and global screen points respectively. A caret can have zero width.
+int tl_caret(CFTypeRef element, double *x, double *y) {
+    CFTypeRef range = copy_attribute(element, kAXSelectedTextRangeAttribute);
+    if (range == NULL) return 0;
+    CFTypeRef bounds = NULL;
+    AXError status = AXUIElementCopyParameterizedAttributeValue(
+        (AXUIElementRef)element, kAXBoundsForRangeParameterizedAttribute, range, &bounds);
+    CFRelease(range);
+    if (status != kAXErrorSuccess || bounds == NULL) return 0;
+    CGRect rect;
+    BOOL valid = CFGetTypeID(bounds) == AXValueGetTypeID() &&
+                 AXValueGetValue((AXValueRef)bounds, kAXValueCGRectType, &rect) && rect.size.height > 0;
+    CFRelease(bounds);
+    if (!valid) return 0;
+    *x = CGRectGetMinX(rect);
+    *y = CGRectGetMaxY(rect);
+    return 1;
+}
+
+// 0 means unsupported. Once a write was attempted, never retry with
+// keystrokes on timeout: the app could already have inserted the text.
+int tl_insert_text(CFTypeRef element, const uint16_t *units, int count) {
+    if (element == NULL || units == NULL || count <= 0) return 0;
+    AXUIElementRef field = (AXUIElementRef)element;
+    Boolean writable = false;
+    if (AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute, &writable) != kAXErrorSuccess ||
+        !writable) return 0;
+    CFStringRef text = CFStringCreateWithCharacters(NULL, units, count);
+    if (text == NULL) return -1;
+    AXError result = AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute, text);
+    CFRelease(text);
+    return result == kAXErrorSuccess ? 1 : -1;
+}
+
 CFTypeRef tl_ax_parent(CFTypeRef element) { return copy_attribute(element, kAXParentAttribute); }
 
 CFTypeRef tl_ax_children(CFTypeRef element) { return copy_attribute(element, kAXChildrenAttribute); }

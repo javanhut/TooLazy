@@ -26,7 +26,4 @@ void tl_choose(int command, NSString *text);
 // Has macOS ask for the microphone if it hasn't yet, and waits for the answer.
 BOOL tl_ask_for_microphone(void);
 
-// How loud samples are, from 0 to 1, on a scale that suits a meter.
-double tl_loudness(const float *samples, NSUInteger count, NSUInteger stride);
-
 #endif  // TOOLAZY_INTERNAL_H

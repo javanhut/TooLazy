@@ -4,6 +4,7 @@ package mac
 import "C"
 
 import (
+	"errors"
 	"math"
 	"time"
 	"unicode/utf16"
@@ -53,6 +54,22 @@ func Characters(text string) [][]uint16 {
 		units = units[length:]
 	}
 	return characters
+}
+
+// InsertText replaces the selection or inserts at the caret in a native field.
+func (r Ref) InsertText(text string) (bool, error) {
+	units := utf16.Encode([]rune(text))
+	if len(units) == 0 {
+		return true, nil
+	}
+	switch C.tl_insert_text(r.c(), (*C.uint16_t)(&units[0]), C.int(len(units))) {
+	case 0:
+		return false, nil
+	case 1:
+		return true, nil
+	default:
+		return false, errors.New("could not confirm insertion at the cursor")
+	}
 }
 
 // TypeCharacter types one of Characters' results, whatever the keyboard layout.

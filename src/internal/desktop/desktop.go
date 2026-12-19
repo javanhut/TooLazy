@@ -35,6 +35,8 @@ type Options struct {
 // Desktop is the whole computer-use engine. Calls must not overlap; both front
 // ends run tools one at a time.
 type Desktop struct {
+	// Reading reports which interface was just inspected, without its contents.
+	Reading func(string)
 	options Options
 	host    host
 	session *session.Session
@@ -88,13 +90,30 @@ func (d *Desktop) See(image bool, display int) (tool.Result, error) {
 	if err := d.prepare(); err != nil {
 		return tool.Result{}, err
 	}
-	return d.observe(image), nil
+	result := d.observe(image)
+	if d.Reading != nil && d.last.app.PID != 0 {
+		d.Reading(fmt.Sprintf("Reading %s · %d elements", d.last.app.Name, len(d.last.elements)))
+		target := d.last.focus.Info.Frame
+		if target.Empty() {
+			target = d.last.focus.Frame
+		}
+		if visible := target.Intersection(d.screen.Bounds); !visible.Empty() {
+			d.host.Point(mac.Point{X: visible.X + min(12, visible.W/2), Y: visible.Y + min(18, visible.H/2)}, false)
+		}
+	}
+	return result, nil
 }
 
 // Act runs steps in order until one fails or something unexpected happens, then
 // describes the screen. screen is the number of the observation the steps are
 // based on, or 0 for the latest.
 func (d *Desktop) Act(steps []Step, image bool, screen int) (tool.Result, error) {
+	return d.act(steps, image, screen, true)
+}
+
+// Quick commands only consume the action report. Skip the extra screenshot
+// and interface traversal. The next command checks its own targets afresh.
+func (d *Desktop) act(steps []Step, image bool, screen int, observeAfter bool) (tool.Result, error) {
 	if err := d.session.Check(); err != nil {
 		return tool.Result{}, err
 	}
@@ -122,17 +141,29 @@ func (d *Desktop) Act(steps []Step, image bool, screen int) (tool.Result, error)
 	if err := d.upToDate(steps[0], screen); err != nil {
 		lines = append(lines, fmt.Sprintf("Nothing was run. %v", err))
 	} else {
-		lines, failed = d.runAll(steps)
+		settle := afterBatch
+		if !observeAfter {
+			settle = afterQuick
+			if _, opening := steps[0].(OpenStep); opening {
+				// Wait for the macOS window transition before reading pixels.
+				settle = afterLaunch
+			}
+		}
+		lines, failed = d.runAll(steps, settle)
 	}
 	d.host.SetActive(false)
 
+	if !observeAfter {
+		d.last = observation{number: d.last.number}
+		return tool.Result{Text: strings.Join(lines, "\n"), IsError: failed}, nil
+	}
 	result := d.observe(image)
 	result.Text = strings.Join(lines, "\n") + "\n\n" + result.Text
 	result.IsError = failed
 	return result, nil
 }
 
-func (d *Desktop) runAll(steps []Step) (lines []string, failed bool) {
+func (d *Desktop) runAll(steps []Step, final settling) (lines []string, failed bool) {
 	before := d.lastStanding()
 	for index, step := range steps {
 		if index > 0 && d.session.Spoken() {
@@ -145,13 +176,13 @@ func (d *Desktop) runAll(steps []Step) (lines []string, failed bool) {
 		began := time.Now()
 		done, err := d.run(step)
 		if err != nil {
-			d.settle(afterBatch, time.Now())
+			d.settle(final, time.Now())
 			return append(lines, fmt.Sprintf("%d. FAILED: %v%s", index+1, err, rest)), true
 		}
 		if rest != "" {
 			d.settle(betweenSteps, began)
 		} else {
-			d.settle(afterBatch, time.Now())
+			d.settle(final, time.Now())
 			if d.sees && reacts(step) && !d.host.LastChange().After(began) {
 				done += " (nothing has visibly changed)"
 			}
@@ -920,7 +951,7 @@ func (d *Desktop) typeText(text string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		count, err := typeLine(d.host, line, func(index int) error {
+		check := func(index int) error {
 			if err := d.check(); err != nil || index%16 != 0 {
 				return err
 			}
@@ -928,7 +959,23 @@ func (d *Desktop) typeText(text string) (string, error) {
 				return notice.Errorf("%s came to the front while typing.", phrase.OrElse(front.Name, "Another app"))
 			}
 			return nil
-		})
+		}
+		inserted := false
+		if before.Known && !before.Web && !before.Info.Secure && (before.Info.Role == "AXTextArea" || before.Info.Role == "AXTextField") {
+			if err := check(0); err != nil {
+				return "", err
+			}
+			inserted, err = d.host.InsertText(agreed.target.place.app.PID, before.Element, line)
+			if err != nil {
+				return "", err
+			}
+		}
+		var count int
+		if inserted {
+			count = len(mac.Characters(line))
+		} else {
+			count, err = typeLine(d.host, line, check)
+		}
 		typed += count
 		if err != nil {
 			return "", notice.Errorf("Typed only %d characters. %v", typed, err)

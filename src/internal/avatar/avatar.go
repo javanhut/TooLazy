@@ -27,8 +27,12 @@ type Avatar struct {
 func (a *Avatar) Caption(text string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	text = phrase.Clipped(phrase.OneLine(text), 160)
-	a.caption, a.until = text, time.Now().Add(2*time.Second+time.Duration(len(text))*60*time.Millisecond)
+	text = phrase.OneLine(text)
+	// Keep the newest words visible while an answer streams.
+	if runes := []rune(text); len(runes) > 500 {
+		text = "…" + string(runes[len(runes)-499:])
+	}
+	a.caption, a.until = text, time.Now().Add(2*time.Second+min(22*time.Second, time.Duration(len([]rune(text)))*60*time.Millisecond))
 }
 
 // widget is what it looks like now.
@@ -50,6 +54,9 @@ func (a *Avatar) widget(now time.Time) mac.Widget {
 	switch {
 	case paused:
 		shown.Mood = mac.Paused
+		if shown.Microphone && shown.Caption == "" {
+			shown.Caption = "Paused. Say “resume” to continue or “stop” to clear the queue."
+		}
 	case doing == session.Asking:
 		shown.Mood, shown.Caption = mac.Asking, "May I? Please answer my question."
 	case doing == session.Acting:
@@ -66,7 +73,7 @@ func (a *Avatar) widget(now time.Time) mac.Widget {
 
 // Run keeps the screen up to date for as long as the program runs.
 func (a *Avatar) Run(show func(mac.Widget)) {
-	for last := (mac.Widget{Mood: -1}); ; time.Sleep(80 * time.Millisecond) {
+	for last := (mac.Widget{Mood: -1}); ; time.Sleep(33 * time.Millisecond) {
 		if now := a.widget(time.Now()); now != last {
 			show(now)
 			last = now
@@ -89,7 +96,7 @@ func (a *Avatar) ToggleMicrophone() {
 		notice.Logf("Couldn't start listening: %v.", err)
 		a.Caption("I can't listen: " + err.Error())
 	case on:
-		a.Caption("I'm listening. What should I do?")
+		a.Caption("Microphone on. What should I do?")
 	default:
 		a.Caption("The microphone is off.")
 	}

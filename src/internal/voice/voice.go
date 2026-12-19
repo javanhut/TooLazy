@@ -7,9 +7,7 @@ import (
 	"time"
 	"unicode"
 
-	"toolazy/src/internal/mac"
 	"toolazy/src/internal/notice"
-	"toolazy/src/internal/permission"
 	"toolazy/src/internal/phrase"
 	"toolazy/src/internal/session"
 )
@@ -41,37 +39,6 @@ type Mouth interface {
 	Position() (number, characters int)
 }
 
-// MacEar recognizes speech with macOS, only ever on this Mac.
-type MacEar struct{}
-
-func (MacEar) Open() (bool, error) {
-	if !permission.SetUp(permission.Mac{}, permission.ToListen, 2*time.Minute, func(text string) { notice.Logf("%s", text) }) {
-		return false, notice.Errorf("voice needs Microphone and Speech Recognition access")
-	}
-	return mac.StartListening()
-}
-
-func (MacEar) Close() { mac.StopListening() }
-
-func (MacEar) Heard() (string, time.Time) { return mac.Heard() }
-
-func (MacEar) Next() { mac.NextUtterance() }
-
-func (MacEar) Level() float64 { return mac.VoiceLevel() }
-
-func (MacEar) Problem() error { return mac.ListeningProblem() }
-
-// MacMouth speaks with the voice chosen in System Settings.
-type MacMouth struct{}
-
-func (MacMouth) Say(text string) int { return mac.Say(text) }
-
-func (MacMouth) Hush() { mac.Hush() }
-
-func (MacMouth) Saying() bool { return mac.Saying() }
-
-func (MacMouth) Position() (int, int) { return mac.SpeechPosition() }
-
 // Voice turns what the person says into tasks and commands, as they speak, and
 // speaks the model's replies while they arrive. The person can always interrupt:
 // talking over the AI silences it, and "stop" doesn't wait for the end of a
@@ -84,6 +51,9 @@ type Voice struct {
 	// AloudAlways is whether replies are spoken even while the microphone is off.
 	// Otherwise they're only shown then.
 	AloudAlways bool
+	// OnScreenOnly streams text immediately without scheduling synthesis.
+	OnScreenOnly bool
+	displayed    strings.Builder
 	// switching is held while the microphone is being turned on or off.
 	switching sync.Mutex
 
@@ -158,7 +128,7 @@ func (v *Voice) SetListening(on bool) error {
 	round := v.round
 	v.mu.Unlock()
 	v.Session.SetMicrophone(true)
-	notice.Logf("Listening. Say a task, or focus a text field and say “start dictation”. Say “stop dictation” to return to commands or “stop listening” to mute.")
+	notice.Logf("Microphone on. Say a task, or focus a text field and say “start dictation”. Say “stop dictation” to return to commands or “stop listening” to mute.")
 	go v.run(round)
 	return nil
 }
@@ -177,14 +147,16 @@ func (v *Voice) run(round int) {
 		defer v.mu.Unlock()
 		return v.on && v.round == round
 	}
-	for checked := time.Now(); current(); time.Sleep(30 * time.Millisecond) {
+	for checked := time.Now(); current(); time.Sleep(12 * time.Millisecond) {
 		v.listen(time.Now())
 		if time.Since(checked) > time.Second {
 			checked = time.Now()
 			if err := v.Ear.Problem(); err != nil {
 				notice.Logf("Stopped listening: %v. You can still type.", err)
 				v.SetListening(false)
-				v.Say("I can't hear you any more. You can still type.")
+				if v.Caption != nil {
+					v.Caption(err.Error())
+				}
 				return
 			}
 		}
@@ -204,6 +176,7 @@ func (v *Voice) Say(text string) {
 func (v *Voice) Begin() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.displayed.Reset()
 	v.earlier = append(v.earlier, v.sentences...)
 	v.earlier = v.earlier[max(0, len(v.earlier)-20):]
 	v.sentences, v.splitter, v.muted, v.reached, v.length = nil, splitter{}, false, "", 0
@@ -213,6 +186,15 @@ func (v *Voice) Begin() {
 func (v *Voice) Hear(text string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.OnScreenOnly {
+		if !v.muted {
+			v.displayed.WriteString(text)
+			if v.Caption != nil {
+				v.Caption(v.displayed.String())
+			}
+		}
+		return
+	}
 	for _, sentence := range v.splitter.add(text) {
 		v.speak(sentence)
 	}
@@ -260,6 +242,9 @@ func (v *Voice) Reached() string {
 }
 
 func (v *Voice) spokenSoFar() string {
+	if v.OnScreenOnly {
+		return v.displayed.String()
+	}
 	number, characters := v.Mouth.Position()
 	var said []string
 	for _, sentence := range v.sentences {
@@ -310,7 +295,9 @@ func (v *Voice) listen(now time.Time) {
 		v.mu.Lock()
 		echoes := v.echoes
 		v.mu.Unlock()
-		if command == "" && (echoes || isEcho(said, v.aloud())) {
+		// Local final transcripts (zero timestamp) were already filtered
+		// against the audio playing at capture time.
+		if !at.IsZero() && (isEcho(said, v.aloud()) || command == "" && echoes) {
 			if quiet >= PauseLength {
 				v.Ear.Next()
 			}
@@ -369,8 +356,10 @@ func (v *Voice) obey(command string) {
 		v.Session.Stop()
 	case "pause":
 		v.Session.Pause()
+		notice.Logf("Paused. Say “resume” to continue or “stop” to clear the queue.")
 	case "resume":
 		v.Session.Resume()
+		notice.Logf("Resumed.")
 	case "quiet": // it's silent by now
 	case "mute":
 		v.SetListening(false)

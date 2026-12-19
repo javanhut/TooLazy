@@ -7,16 +7,13 @@ Linux, web page dialogs and table rows.
 - **Simulated**: passes on the simulated Mac, with fake microphone, loudspeaker and
   model servers. It says nothing about the real screen, pointer or microphone.
 - **Local**: ran for real on this Mac, with made-up content only.
-- **Live**: used on the real screen or with a real microphone. **Nothing is live-tested.**
-  The app that starts toolazy has neither Accessibility nor Screen Recording
-  permission, and was never asked about the microphone or speech recognition.
+- **Live**: used on the real screen or with a real microphone. Live tests covered local microphone transcription, reading and inserting text in TextEdit, and permission persistence across development builds. With Screen Recording enabled, TooLazy opened Raven Terminal, typed and read back a test line without executing it, and operated Calculator. Local Ornith identified Calculator from a description and read its result.
 
 ## Not built
 
 | Gap | Where it stands | Next step |
 |---|---|---|
-| Realtime speech and video model | TooLazy sends text and pictures. Voice is a chain: speech to text, model, text to speech. `mac/audio.go` can record and play raw audio at once; playing passes an offline test, recording has never run, and nothing uses either yet. | Add a realtime connection to `provider`, only when asked for, and test it against a local mock server first. It needs a realtime model and key. |
-| Voice through local models | Voice only uses what's built into macOS. Ollama's `phonon` and `lfm3-audio` work by themselves (see Measured) but aren't connected. | Implement `voice.Ear` and `voice.Mouth` with them, on top of `mac/audio.go`. |
+| Realtime speech and video model | TooLazy sends text and pictures. Voice is a chain: speech to text, model, text to speech. `mac/audio.go` can record and play raw audio at once; the local speech models share that audio engine. | Add a realtime connection to `provider`, only when asked for, and test it against a local mock server first. It needs a realtime model and key. |
 | Pointer speed | The real pointer jumps; only the paw glides there, in 0.12 s. Skydive offers three speeds. | Move in steps in `desktop/input.go`, and stop them on takeover. |
 | More kinds of drawing | Circle, arrow, text and movable note. No boxes, lines or freehand. | Extend `desktop.mark`, the tool's schema and `mac/overlay.m` together. |
 | Global shortcut, custom instructions | Neither exists. | Decide on a shortcut and a place for the file. |
@@ -32,9 +29,8 @@ Linux, web page dialogs and table rows.
 | Permission questions | Simulated with fake answers in `permission`. Finding the launcher ran for real and named the right terminal. The real questions were never triggered. | `toolazy doctor --request`, refusing and allowing, and whether recording works only after a restart. Dragging the icon from `mac/guide.m` into both lists, and whether it stays beside System Settings. |
 | Permissions of its own | The restart in `mac/itself.c` ran with stand-ins on Linux, where the process id, arguments and pipes survived. It relies on a function that macOS has but doesn't document. | Run `imlazy install` and `toolazy doctor --request`: TooLazy must offer its icon to drag, and not name the terminal. Repeat from an AI app. |
 | Working without Screen Recording | Simulated: looking, clicking, typing, scrolling and opening apps go on, and it asks once when a picture is needed. | The TextEdit example in the README with only Accessibility on, and whether the fixed waits are long enough. |
-| **Risk: speech permission may end the program** | macOS stops a program that asks for speech recognition without giving a reason. The installed app has its own `Info.plist` and should be fine. For a plain build, macOS may look at the app that started it instead. | Press the microphone for the first time in a session you can lose. |
-| Microphone, recognition, echo | Everything after recognition is simulated. `mac/voice.m` has never heard anything. | Recognition, its delay, and whether it hears itself through the loudspeaker. Without echo cancelling, only a command such as "stop" interrupts it. |
-| Audible speech | macOS speech ran at volume 0: order, position and silencing work. | Listen to it. |
+| Microphone, recognition, echo | The opt-in `TOOLAZY_TEST_OLLAMA=1 go test ./src/internal/voice -run TestOllamaDictation -count=1` checks Phonon through segmentation, lfm3-audio and the dictation queue. | Recognition, its delay, and whether it hears itself through the loudspeaker. Without echo cancelling, only a command such as "stop" interrupts it. |
+| Audible speech | Phonon produces 24 kHz mono PCM. Playback uses the shared audio engine. | Listen to it. |
 | The sloth | Drawn offscreen in all its moods, and checked by eye. Its logic is simulated. | Pressing, dragging, typing, VoiceOver, full-screen apps, moving aside, and that captures leave it out. |
 | The paw | Simulated: it shows after each move, rings only after a real mouse-down, and not for refused clicks. | Whether it keeps up, and never catches a click. |
 | Drawings and notes | Simulated from each model format to the screen: place, following a moved button, and cleanup. | Scaled and second displays, scrolling apps. |
@@ -64,8 +60,6 @@ screen, real apps, or a microphone, and none of it compares with Skydive.
 | Picture of 1512x982 for the model | 40 to 42 ms | Same; synthetic picture |
 | Interruption to dropping the model's reply | 12 to 13 ms | 5 runs with a mock server. Before that comes 0.55 to 1.6 s of silence, to be sure you're done. |
 | Cancelling a running MCP call to the next call's result | 252 to 265 ms | 5 runs, simulated Mac |
-| macOS speech, first word | 1.18 s the first time, then 48 to 50 ms | 5 runs at volume 0. TooLazy loads the voice at startup to avoid the first. |
-| macOS speech, silencing | 0 to 1 ms until it reports silence | Same |
 | gemma4, click and draw | 14.3 s (OpenAI format, first), 8.5 s (Claude format, second) | `TestLocalModel`, one run each, 4 model calls. The first includes loading the model. |
 | ornith-1.5:9b, same task | 44.7 s (first), 22.1 s (second) | Same, 5 model calls. One drawing call was wrong, and it corrected itself. |
 | `phonon`, speech of one sentence | 4.40 s cold, 45 and 63 ms warm, whole file | Ollama, HTTP 200, `audio/wav`, 161 to 165 kB. Single requests, nothing played. |

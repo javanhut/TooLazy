@@ -1,0 +1,3 @@
+FROM ornith-1.5:9b
+# Leave memory for live microphone capture, transcription, and desktop apps.
+PARAMETER num_ctx 16384

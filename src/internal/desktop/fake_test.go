@@ -242,7 +242,11 @@ func (f *fakeMac) Point(point mac.Point, clicks bool) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.paw = append(f.paw, fmt.Sprintf("%s %v after %s", what, point, f.done[len(f.done)-1]))
+	last := "reading"
+	if len(f.done) > 0 {
+		last = f.done[len(f.done)-1]
+	}
+	f.paw = append(f.paw, fmt.Sprintf("%s %v after %s", what, point, last))
 }
 
 func (f *fakeMac) MouseDown(point mac.Point, right bool, _ int) {
@@ -261,6 +265,8 @@ func (f *fakeMac) Key(code uint16, _ uint64, down bool) {
 		f.do("key %d", code)
 	}
 }
+
+func (*fakeMac) InsertText(int, uintptr, string) (bool, error) { return false, nil }
 
 func (f *fakeMac) TypeCharacter(units []uint16) {
 	text := string([]rune{rune(units[0])})
