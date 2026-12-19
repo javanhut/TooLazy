@@ -1,0 +1,7 @@
+.build/
+.DS_Store
+/toolazy
+.ollama_notes.md
+.env
+.env.local
+.lazy/history.json
