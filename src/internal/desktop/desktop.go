@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"toolazy/src/internal/keyboard"
 	"toolazy/src/internal/mac"
@@ -929,12 +930,27 @@ func lastLine(text string) string {
 }
 
 func (d *Desktop) typeText(text string) (string, error) {
+	// A lone carriage return is Return too, and a terminal obeys other control
+	// characters. Typed as text, they'd get around the checks on keys.
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	for _, symbol := range text {
+		if unicode.IsControl(symbol) && symbol != '\n' && symbol != '\t' {
+			return "", notice.Errorf("The text has a control character in it (%U), so nothing was typed. Use the key action for keys.", symbol)
+		}
+	}
 	typed, outcome, checked := 0, typingConfirmed, false
+	// The model has to know what's there already, or it types that again.
+	partly := func(err error) error {
+		if typed == 0 {
+			return err
+		}
+		return notice.Errorf("Typed %d characters, then: %v", typed, err)
+	}
 	// Newlines go through the same checks as pressing Return.
-	for index, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+	for index, line := range strings.Split(text, "\n") {
 		if index > 0 {
 			if err := d.press("return"); err != nil {
-				return "", notice.Errorf("Typed %d characters, then: %v", typed, err)
+				return "", partly(err)
 			}
 			typed++
 			pause(30) // for the app to move the focus, if that's what Return does
@@ -949,7 +965,7 @@ func (d *Desktop) typeText(text string) (string, error) {
 			return step, err
 		})
 		if err != nil {
-			return "", err
+			return "", partly(err)
 		}
 		check := func(index int) error {
 			if err := d.check(); err != nil || index%16 != 0 {
@@ -963,11 +979,11 @@ func (d *Desktop) typeText(text string) (string, error) {
 		inserted := false
 		if before.Known && !before.Web && !before.Info.Secure && (before.Info.Role == "AXTextArea" || before.Info.Role == "AXTextField") {
 			if err := check(0); err != nil {
-				return "", err
+				return "", partly(err)
 			}
 			inserted, err = d.host.InsertText(agreed.target.place.app.PID, before.Element, line)
 			if err != nil {
-				return "", err
+				return "", partly(err)
 			}
 		}
 		var count int

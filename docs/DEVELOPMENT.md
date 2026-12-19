@@ -49,6 +49,9 @@ go test -race ./...
 go test -run '^$' -bench . ./src/internal/desktop
 ```
 
+GitHub runs the formatting check, build, `go vet` and the race tests on macOS for
+every pull request and push to `main` (`.github/workflows/ci.yml`).
+
 Two kinds of tests only run when asked for:
 
 ```sh

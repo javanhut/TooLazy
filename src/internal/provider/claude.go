@@ -182,6 +182,9 @@ func (c *claudeChat) Reply(ctx context.Context, heard func(string)) (Turn, error
 		return Turn{}, notice.Errorf("This conversation is too long for the model. Start a new one.")
 	}
 	content, reply := reading.finish()
+	if reading.stop == "max_tokens" && len(reply.Calls) == 0 {
+		return Turn{}, errTruncated
+	}
 	if len(content) > 0 {
 		c.messages = append(c.messages, map[string]any{"role": "assistant", "content": content})
 	}

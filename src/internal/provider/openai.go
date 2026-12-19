@@ -185,6 +185,9 @@ func wholeReply(body io.Reader, heard func(string)) (map[string]any, error) {
 	if choice["finish_reason"] == "content_filter" {
 		return nil, errFiltered
 	}
+	if choice["finish_reason"] == "length" && message["tool_calls"] == nil {
+		return nil, errTruncated
+	}
 	if text, _ := message["content"].(string); text != "" {
 		heard(text)
 	}
@@ -227,6 +230,9 @@ func readDeltas(body io.Reader, heard func(string)) (map[string]any, error) {
 	}
 	if finish == "content_filter" {
 		return nil, errFiltered
+	}
+	if finish == "length" && message["tool_calls"] == nil {
+		return nil, errTruncated
 	}
 	calls, _ := message["tool_calls"].([]any)
 	for _, item := range calls {

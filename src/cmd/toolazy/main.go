@@ -149,6 +149,9 @@ func parseCommand(arguments []string) (command, error) {
 		case "--request":
 			parsed.request = true
 		default:
+			if argument == "--help" || argument == "-h" && len(words) == 0 {
+				return command{name: "help"}, nil
+			}
 			if strings.HasPrefix(argument, "--") {
 				return parsed, notice.Errorf("Unknown option %s\n\n%s", argument, usage)
 			}
@@ -275,6 +278,9 @@ func doctor(request, voice bool) int {
 // the person where it runs.
 func settle(ctx context.Context, parsed *command) error {
 	home := provider.ResidenceOf(ctx, parsed.baseURL, parsed.model)
+	if home.Down != nil {
+		return home.Down
+	}
 	notice.Logf("%s.", home.Text)
 	if parsed.local && home.Locality != provider.OnThisMac {
 		return notice.Errorf("You asked for --local, so nothing was sent.")

@@ -62,6 +62,11 @@ type Turn struct {
 	Calls []ToolCall
 }
 
+// errTruncated is for a reply that stops at a length limit. Without a tool call it
+// would look like the final answer, and the task as if it were finished.
+var errTruncated = notice.Errorf("The model ran out of room before the end of its reply, so the task may not be finished. " +
+	"Give the model a larger context (num_ctx in Ollama), or try a smaller task.")
+
 type ToolCall struct {
 	ID, Name  string
 	Arguments any
@@ -114,6 +119,10 @@ func (r remote) post(ctx context.Context, request map[string]any) (*http.Respons
 		request.Header = r.header
 		response, err := r.client.Do(request)
 		if err != nil {
+			var network *net.OpError
+			if ctx.Err() == nil && errors.As(err, &network) && network.Op == "dial" {
+				return nil, &unreachable{request.URL.Host, network.Err}
+			}
 			return nil, err
 		}
 		if response.StatusCode == http.StatusOK {
@@ -131,6 +140,17 @@ func (r remote) post(ctx context.Context, request map[string]any) (*http.Respons
 			return nil, ctx.Err()
 		}
 	}
+}
+
+// unreachable is the error for a server that can't be connected to at all.
+type unreachable struct {
+	host  string
+	cause error
+}
+
+func (u *unreachable) Error() string {
+	return "Couldn't connect to the model server at " + u.host + " (" + u.cause.Error() + "). " +
+		"Check the address, and that the server is running. Ollama starts with its app, or with `ollama serve`."
 }
 
 // readEvents reads server-sent events and gives the data of each to handle,
@@ -210,6 +230,8 @@ type Residence struct {
 	Text     string
 	// Abilities is what the server says the model can do, if it says.
 	Abilities []string
+	// Down is why the server couldn't be asked, if nothing answers there.
+	Down error
 }
 
 // isLoopback is whether an address is this Mac, by name or number. A name that
@@ -236,16 +258,19 @@ func ResidenceOf(ctx context.Context, base, model string) Residence {
 		return Residence{Locality: Elsewhere, Text: model + " runs at " + host + ": what it sees and hears leaves this Mac"}
 	}
 	about, err := showModel(ctx, base, model)
+	if down := (*unreachable)(nil); errors.As(err, &down) {
+		return Residence{Locality: Unproven, Text: down.Error(), Down: down}
+	}
 	if err != nil {
 		if abilities, ok := askLlama(ctx, base); ok {
-			return Residence{OnThisMac, model + " runs on this Mac, in llama.cpp", abilities}
+			return Residence{Locality: OnThisMac, Text: model + " runs on this Mac, in llama.cpp", Abilities: abilities}
 		}
 		return Residence{Locality: Unproven, Text: model + " is served by " + parsed.Host + " on this Mac, which didn't say whether it runs here or passes everything on"}
 	}
 	if about.RemoteHost != "" || about.RemoteModel != "" {
-		return Residence{Elsewhere, model + " is only passed on by this Mac's Ollama: what it sees and hears goes to " + phrase.OrElse(about.RemoteHost, "another server"), about.Capabilities}
+		return Residence{Locality: Elsewhere, Text: model + " is only passed on by this Mac's Ollama: what it sees and hears goes to " + phrase.OrElse(about.RemoteHost, "another server"), Abilities: about.Capabilities}
 	}
-	return Residence{OnThisMac, model + " runs on this Mac", about.Capabilities}
+	return Residence{Locality: OnThisMac, Text: model + " runs on this Mac", Abilities: about.Capabilities}
 }
 
 // ollamaModel is what Ollama says about a model.

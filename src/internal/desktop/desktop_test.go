@@ -132,6 +132,26 @@ func TestReturnShowsWhatItWouldRun(t *testing.T) {
 	has(t, fake.asked[0], "press return", "Terminal", "% rm -rf build")
 }
 
+// Return must ask however it's written, or typing would get around the approval.
+func TestTypedControlCharactersDontRunCommands(t *testing.T) {
+	for text, asked := range map[string]int{`ls\r`: 1, `ls\r\n`: 1, `ls\u000f`: 0, `ls\u0085`: 0, `\u001b[A`: 0} {
+		fake := newFake()
+		fake.front = terminal
+		report, ok := act(t, bench(t, fake, Options{}), `[{"do":"type","text":"`+text+`"}]`)
+		if ok || len(fake.asked) != asked || len(fake.did("key")) != 0 {
+			t.Errorf("%s: %s, asked %q", text, report, fake.asked)
+		}
+		if text == `ls\u0085` {
+			has(t, report, "U+0085", "nothing was typed")
+		}
+		for _, typed := range fake.did("type") {
+			if typed != "type l" && typed != "type s" {
+				t.Errorf("%s: typed %q", text, typed)
+			}
+		}
+	}
+}
+
 func TestPasswordFieldsNeedApproval(t *testing.T) {
 	fake := newFake()
 	fake.focused.Info.Secure, fake.focused.Info.Value = true, "(hidden)"
@@ -292,6 +312,31 @@ func TestTypingIsVerified(t *testing.T) {
 		t.Error(text)
 	}
 	has(t, text, "doesn't let this be checked")
+}
+
+func TestTypingSaysWhatWasTypedBeforeItFailed(t *testing.T) {
+	fake := newFake()
+	desktop := bench(t, fake, Options{})
+	fake.onDo = func(what string) {
+		if strings.HasPrefix(what, "key") { // Return moves on to a password field
+			fake.focused.Info.Secure = true
+		}
+	}
+	text, ok := act(t, desktop, `[{"do":"type","text":"abc\ndef"}]`)
+	if ok || len(fake.did("type")) != 3 {
+		t.Errorf("typed %q", fake.did("type"))
+	}
+	has(t, text, "Typed 4 characters, then:", "did not approve")
+}
+
+func TestNullMeansLeftOut(t *testing.T) {
+	desktop := bench(t, newFake(), Options{})
+	steps := []any{map[string]any{"do": "click", "id": "1"}}
+	for name, arguments := range map[string]map[string]any{"see": {"display": nil}, "act": {"screen": nil, "steps": steps}} {
+		if result := CallTool(desktop, name, arguments); result.IsError {
+			t.Errorf("%s: %s", name, result.Text)
+		}
+	}
 }
 
 func TestTypingStopsWhenAnotherAppComesUp(t *testing.T) {

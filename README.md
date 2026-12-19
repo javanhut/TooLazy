@@ -72,6 +72,11 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 
 | Option           | What it does                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------- |
+| `--model NAME`   | The model to use. Without it, TooLazy shows the server's models to pick from.               |
+| `--provider NAME` | `openai` for any server with OpenAI's chat format (default), or `claude`.                   |
+| `--base-url URL` | The model server. Default: Ollama on this Mac, or Anthropic's for `claude`.                 |
+| `--max-turns N`  | Give up on a task after N model calls. Default: 50.                                         |
+| `--direct`       | Only run plain desktop commands, without a model.                                           |
 | `--app TextEdit` | Only see and use that app. Repeat for several.                                              |
 | `--display 2`    | Use another display. `toolazy displays` lists them, and the AI can switch by itself.        |
 | `--voice`        | Listen for tasks and show replies on screen.                                        |

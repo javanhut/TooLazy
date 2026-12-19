@@ -89,8 +89,10 @@ var (
 		annulla chiudi annuleren sluiten nee отмена нет キャンセル 取消 취소
 	`)
 
-	chatApps     = []string{"mobilesms", "slack", "discord", "whatsapp", "telegram", "signal", "teams"}
-	shellApps    = []string{"term", "shell", "ghostty", "kitty", "alacritty", "warp"}
+	chatApps  = []string{"mobilesms", "slack", "discord", "whatsapp", "telegram", "signal", "teams"}
+	shellApps = []string{"term", "shell", "ghostty", "kitty", "alacritty", "warp"}
+	// shellReturns are the keys that, with Control, a shell takes for Return.
+	shellReturns = map[string]bool{"j": true, "m": true, "o": true}
 	settingsApps = []string{"com.apple.systempreferences", "com.apple.systemsettings"}
 	secretApps   = []string{"1password", "bitwarden", "lastpass", "dashlane", "keepass", "keychainaccess", "com.apple.passwords"}
 	// guardApps show the prompts with which macOS asks the person, and nobody else,
@@ -225,6 +227,8 @@ func assessKey(at place, chord keyboard.Chord, on focus) risk {
 		return risk{risky, "It logs out or locks the Mac"}
 	case chord.Name == "d" && command && chord.Modifiers&keyboard.Shift != 0 && containsAny(strings.ToLower(at.app.Bundle), []string{"mail"}):
 		return risk{risky, "It sends the message"}
+	case shellReturns[chord.Name] && chord.Modifiers&keyboard.Control != 0 && containsAny(strings.ToLower(at.app.Bundle), shellApps):
+		return risk{risky, "In a terminal this does the same as Return, which runs a command"}
 	case chord.Name == "space" && chord.Modifiers&^keyboard.Shift != 0:
 		return found // Spotlight and the like
 	case chord.Name != "return" && chord.Name != "enter" && chord.Name != "space":

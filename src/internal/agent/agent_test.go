@@ -209,6 +209,10 @@ func TestBrokenRepliesRunNothing(t *testing.T) {
 		"error in the stream":   {provider.OpenAI, "text/event-stream", providertest.Events(`{"error":{"message":"overloaded"}}`), "overloaded"},
 		"Claude declines":       {provider.Claude, "text/event-stream", providertest.Events(`{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"category":"cyber"}}}`, `{"type":"message_stop"}`), "cyber"},
 		"delta without a block": {provider.Claude, "text/event-stream", providertest.Events(`{"type":"content_block_delta"}`), "format"},
+		"answer cut short":      {provider.OpenAI, "text/event-stream", providertest.Events(`{"choices":[{"delta":{"content":"I will"},"finish_reason":"length"}]}`, "[DONE]"), "ran out of room"},
+		"only thinking":         {provider.OpenAI, "text/event-stream", providertest.Events(`{"choices":[{"delta":{"reasoning":"hm"},"finish_reason":"length"}]}`, "[DONE]"), "ran out of room"},
+		"whole, cut short":      {provider.OpenAI, "application/json", `{"choices":[{"message":{"role":"assistant","content":"I will"},"finish_reason":"length"}]}`, "ran out of room"},
+		"Claude cut short":      {provider.Claude, "text/event-stream", strings.Replace(providertest.ClaudeText("I will"), "end_turn", "max_tokens", 1), "ran out of room"},
 		"a call as plain text":  {provider.OpenAI, "text/event-stream", providertest.StreamedText(`<tool_call>{"name":"act","arguments":{}}</tool_call>`), "--jinja"},
 		"a call as bare JSON":   {provider.OpenAI, "text/event-stream", providertest.StreamedText(`{"name":"act","parameters":{}}`), "--jinja"},
 	} {

@@ -26,7 +26,7 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 			image = desktop.host.CanSee() // or the person would be asked for one that may not be needed
 		}
 		display := 0
-		if value, given := arguments["display"]; given {
+		if value := arguments["display"]; value != nil { // some models send null for what they leave out
 			if display, _ = wire.Integer(value); display < 1 {
 				return tool.Result{}, notice.Errorf("display must be a whole number from 1")
 			}
@@ -43,7 +43,7 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 			return tool.Result{}, err
 		}
 		screen := 0
-		if value, given := arguments["screen"]; given {
+		if value := arguments["screen"]; value != nil {
 			if screen, _ = wire.Integer(value); screen < 1 {
 				return tool.Result{}, notice.Errorf("screen must be the number of a screen you were shown. Nothing was run.")
 			}

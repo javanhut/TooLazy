@@ -59,6 +59,25 @@ func TestWhereAModelRuns(t *testing.T) {
 	}
 }
 
+// A server that isn't running is the problem to report, not where its model runs.
+func TestServerThatIsDown(t *testing.T) {
+	server := httptest.NewServer(nil)
+	server.Close()
+	parsed := command{provider: provider.OpenAI, baseURL: server.URL + "/v1", model: "m", local: true}
+	host := strings.TrimPrefix(server.URL, "http://")
+	if err := settle(context.Background(), &parsed); err == nil || !strings.Contains(err.Error(), "Couldn't connect to the model server at "+host) {
+		t.Errorf("at the start: %v", err)
+	}
+	chat, err := provider.New(parsed.provider, parsed.baseURL, parsed.model, "", new(int))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat.Say("hello")
+	if _, err := chat.Reply(context.Background(), func(string) {}); err == nil || !strings.Contains(err.Error(), "Couldn't connect") {
+		t.Errorf("later: %v", err)
+	}
+}
+
 func TestChatLines(t *testing.T) {
 	session := session.New(nil)
 	for _, line := range []string{"make a note", "then close it", "/pause"} {
@@ -111,6 +130,14 @@ func TestParseCommand(t *testing.T) {
 	} {
 		if got, err := parseCommand(strings.Fields(line)); err == nil {
 			t.Errorf("%s: accepted as %+v", line, got)
+		}
+	}
+}
+
+func TestHelpAfterACommand(t *testing.T) {
+	for line, want := range map[string]string{"run --help": "help", "doctor -h": "help", "run explain ls -h": "run"} {
+		if got, err := parseCommand(strings.Fields(line)); err != nil || got.name != want {
+			t.Errorf("%s: got %+v, %v", line, got, err)
 		}
 	}
 }
