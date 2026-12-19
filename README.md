@@ -11,14 +11,33 @@ go build -o toolazy .
 ./toolazy doctor --request
 ```
 
-macOS gives Accessibility and Screen Recording permission to the app that *starts* toolazy (your terminal, or your AI app). Turn both on in System Settings > Privacy & Security, then restart that app.
+Alternatively, with I'm Lazy installed and `imlazy` on your PATH, run these from the repository root:
+
+```sh
+imlazy build
+./toolazy doctor --request
+```
+
+`imlazy build` selects the host-specific command in `lazy.toml` and writes `toolazy` in the project directory on macOS. To install the command into Go's bin directory instead:
+
+```sh
+imlazy install
+```
+
+`imlazy install` runs `go install .`. Add `GOBIN` to your PATH, or `$(go env GOPATH)/bin` if `GOBIN` is unset. Then use `toolazy` in place of `./toolazy` in the examples below.
+
+macOS gives Accessibility and Screen Recording permission to the app that _starts_ toolazy (your terminal, or your AI app). Turn both on in System Settings > Privacy & Security, then restart that app.
 
 ## Use it
 
 **From an AI app that supports MCP**, register this command, using the full path:
 
 ```json
-{ "mcpServers": { "toolazy": { "command": "/path/to/toolazy", "args": ["mcp"] } } }
+{
+  "mcpServers": {
+    "toolazy": { "command": "/path/to/toolazy", "args": ["mcp"] }
+  }
+}
 ```
 
 **With any model behind an OpenAI-compatible API that supports tool calling:**
@@ -33,13 +52,13 @@ TOOLAZY_API_KEY=... ./toolazy run --base-url https://example.com/v1 --model some
 
 Leave out the task to chat. You can keep typing while it works: tasks wait their turn, and `/now TEXT` tells it something about the current one. `/pause`, `/resume`, `/stop`, `/queue` and `/clear` do what they say.
 
-| Option | What it does |
-| --- | --- |
-| `--app TextEdit` | Only see and use that app. Repeat for several. |
-| `--display 2` | Use another display. `toolazy displays` lists them, and the AI can switch by itself. |
-| `--voice` | Say tasks aloud and hear the answers. |
-| `--no-images` | For models without vision. |
-| `--grid` | For models that give positions from 0 to 1000. |
+| Option           | What it does                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `--app TextEdit` | Only see and use that app. Repeat for several.                                              |
+| `--display 2`    | Use another display. `toolazy displays` lists them, and the AI can switch by itself.        |
+| `--voice`        | Say tasks aloud and hear the answers.                                                       |
+| `--no-images`    | For models without vision.                                                                  |
+| `--grid`         | For models that give positions from 0 to 1000.                                              |
 | `--metrics FILE` | Add a line of JSON per task: time, calls, failures, outcome. Nothing about the task itself. |
 
 ### Voice
@@ -88,3 +107,7 @@ TOOLAZY_LIVE=1 go test -run Live -v .      # on your real one
 The live tests open a small app of their own and need both permissions and a minute without touching the mouse. They cover typing, approvals, dialogs, takeover, custom interfaces and a second display, and report success rate and latency.
 
 Everything that talks to macOS is in `internal/mac`. The engine (`desktop.go`) reaches it through the `host` interface, and `risk.go` has the approval rules.
+
+## Documentation
+
+See the [roadmap](docs/ROADMAP.md).

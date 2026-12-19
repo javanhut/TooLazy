@@ -37,7 +37,36 @@ run = ["echo Hello from imlazy!"]
 # run.windows = ["go build -o app.exe"]
 
 [commands.build]
-run = ["go build -o toolazy ."]
+desc = "Build the TooLazy binary"
+run.linux = ["go build -o toolazy ./src/toolazy"]
+run.darwin = ["go build -o toolazy ./src/toolazy"]
+run.windows = ["go build -o toolazy.exe ./src/toolazy"]
 
 [commands.install]
-run = ["go install ."]
+desc = "Install TooLazy with go install"
+run = ["go install ./src/toolazy"]
+
+[commands.fmt]
+desc = "Format Go source files"
+run = ["go fmt ./..."]
+
+[commands.fix]
+desc = "Apply Go fixes to packages"
+run = ["go fix ./..."]
+
+[commands.test]
+desc = "Run Go tests"
+run = ["go test ./..."]
+
+[commands.race]
+desc = "Run Go tests with the race detector"
+run = ["go test -race ./..."]
+
+[commands.vet]
+desc = "Analyze Go packages with go vet"
+run = ["go vet ./..."]
+
+[commands.check]
+desc = "Run Go checks"
+dep = ["fmt", "fix", "test", "race", "vet"]
+run = ["echo Go checks complete"]

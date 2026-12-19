@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>toolazy</string>
+	<key>CFBundleName</key>
+	<string>TooLazy</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>TooLazy listens for what you want it to do while its microphone is on.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>TooLazy turns what you say into text, on this Mac, while its microphone is on.</string>
+</dict>
+</plist>
