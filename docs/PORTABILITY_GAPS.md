@@ -1,18 +1,17 @@
 # Portability and desktop verification gaps
 
-Source review, 2026-12-19. The checkout is changing. These findings refer to
-the root Go package before the proposed [layout migration](ARCHITECTURE.md#delivery-order).
-No builds or tests ran during this review. Keep source moves on hold until
-Claude explicitly pauses edits.
+Source review, 2026-12-19. File names refer to `src/internal/desktop` unless a
+package is given; see the [layout](DEVELOPMENT.md#layout). The review itself ran no
+builds or tests. Later that day the source was divided into packages, and the build
+and simulated tests passed on macOS before and after.
 
 ## Architecture and build boundaries
 
 | Status | Source evidence | Next check |
 |---|---|---|
-| Startup integration in progress | `Session.SetMicrophone` now exists in `session.go`, resolving that earlier missing symbol. `main.go` still calls `NewAgent` and `startVoice`. The constructor in `agent.go` is `newAgent`. | Recheck callers and definitions after handoff. Establish a build and simulated test baseline before attributing failures to relocation. |
-| Desktop contract tied to Darwin | `main.go` creates `macHost`. The `host.go` interface and result types expose `mac.Display`, `mac.Apps`, `mac.Info` and `mac.Control`. `elements.go` and `interactions.go` retain AX references. | Move shared values into the proposed `src/internal/platform` package. Keep handle lifetime and native queries inside adapters. Verify stale targets, focus and app filtering with a portable fake. |
-| Test harness tied to Darwin | `toolazy_test.go` imports the native fixture and loads the keyboard layout. `internal/fixture/fixture.go` links AppKit. | Isolate native startup and live fixtures by OS. Give simulated tests a deterministic keyboard layout and preserve the portable checks on every host. |
-| Input and policy need translation | `keyboard.go` uses CoreGraphics flags, `keycodes.go` uses Carbon codes, `quick.go` assumes Command shortcuts and `risk.go` checks Apple bundle IDs. | Test each OS's shortcuts, protected prompts and physical takeover. Disable control if the backend cannot enforce interruption or app restrictions. |
+| Desktop contract tied to Darwin | `src/cmd/toolazy/main.go` creates `desktop.MacHost`. The `host.go` interface and result types expose `mac.Display`, `mac.Apps`, `mac.Info` and `mac.Control`. `elements.go` and `interactions.go` retain AX references. | Move shared values into the proposed `src/internal/platform` package. Keep handle lifetime and native queries inside adapters. Verify stale targets, focus and app filtering with a portable fake. |
+| Test harness tied to Darwin | `main_test.go` imports the native fixture and loads the keyboard layout, as does `keyboard/main_test.go` for the layout. `src/internal/fixture/fixture.go` links AppKit. | Isolate native startup and live fixtures by OS. Give simulated tests a deterministic keyboard layout and preserve the portable checks on every host. |
+| Input and policy need translation | `keyboard/keyboard.go` uses CoreGraphics flags, `keyboard/keycodes.go` uses Carbon codes, `quick.go` assumes Command shortcuts and `risk.go` checks Apple bundle IDs. | Test each OS's shortcuts, protected prompts and physical takeover. Disable control if the backend cannot enforce interruption or app restrictions. |
 
 ## Dialogs and recycled rows
 
@@ -36,15 +35,14 @@ synthetic trees and simulated focus. They do not establish native AX behavior.
 
 ## Native verification still required
 
-`lazy.toml` selects a build command per OS. All three currently target `.`.
-After relocation, update build and install targets together to `./src/toolazy`.
+`lazy.toml` selects a build command per OS. All three target `./src/cmd/toolazy`.
 On each native host, record the revision, OS, desktop session and separate
 results for `imlazy --dry-run build`, `imlazy build`, `go test ./...` and
 consented fixture checks. Record blocked or skipped checks explicitly.
 
 | Target | Current evidence | Functional check |
 |---|---|---|
-| macOS | Native implementation present. `internal/mac/cgo.go` links Apple frameworks and embeds Info.plist. Live behavior unverified. | Check launcher attribution, denial, two displays, pointer feedback, approvals, takeover and held-input release. Verify voice separately. |
+| macOS | Native implementation present. `src/internal/mac/cgo.go` links Apple frameworks and embeds Info.plist. Live behavior unverified. | Check launcher attribution, denial, two displays, pointer feedback, approvals, takeover and held-input release. Verify voice separately. |
 | Windows | No Windows host found. | Verify UI Automation focus, scaled displays, input delivery and safe refusal at privilege boundaries. |
 | Linux X11 | No X11 host found. | Verify AT-SPI targeting, capture, keyboard layout and input release in an isolated session. |
 | Linux Wayland | No Wayland host found. | Verify portal consent, cancellation, capture and input on each supported compositor. Record unavailable capabilities. |

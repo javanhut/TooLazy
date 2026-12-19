@@ -1,0 +1,67 @@
+# Developing TooLazy
+
+## Layout
+
+`go.mod`, `lazy.toml`, `README.md` and `docs/` are at the root. All Go and
+Objective-C source is under `src/`. Run Go commands from the root.
+
+| Package | What it does |
+|---|---|
+| `src/cmd/toolazy` | The command: options, `doctor`, `mcp`, `run`, and typed chat commands. It puts the packages below together. |
+| `src/internal/desktop` | The computer-use engine: reading the screen, approval rules (`risk.go`), input, marks, checks, quick commands, and running tools (`tools.go`). It reaches the Mac through the `host` interface in `host.go`. |
+| `src/internal/agent` | Works on tasks with a model, runs the task queue and writes metrics. |
+| `src/internal/provider` | Conversations with model servers: OpenAI's format and Anthropic's, and where a model runs. |
+| `src/internal/session` | How the person steers: tasks, notes, pause and stop. |
+| `src/internal/voice` | Listening, and speaking replies. |
+| `src/internal/avatar` | The sloth on the screen. |
+| `src/internal/mcp` | The MCP server. |
+| `src/internal/permission` | Asking for macOS permissions. |
+| `src/internal/keyboard` | Names of keys and shortcuts, and the keyboard layout. |
+| `src/internal/tool` | Definitions of the tools, and their results. |
+| `src/internal/notice` | Messages on stderr, and errors written for the model or the person. |
+| `src/internal/wire` | Reading and writing JSON. |
+| `src/internal/phrase` | Small helpers for text. |
+| `src/internal/mac` | Everything native: Objective-C, cgo and `Info.plist`. |
+| `src/internal/fixture` | The small app that the live tests control. |
+
+Two rules keep this free of import cycles:
+
+- Only `src/cmd/toolazy` imports `desktop`. The full-stack tests depend on it.
+- Nothing under `src/internal` knows about command line options. Pass values in.
+
+## Build
+
+```sh
+imlazy build      # or: go build -o toolazy ./src/cmd/toolazy
+imlazy install    # or: go install ./src/cmd/toolazy
+```
+
+## Test
+
+```sh
+go vet ./...
+go test ./...          # on a simulated Mac; needs no permission
+go test -race ./...
+go test -run '^$' -bench . ./src/internal/desktop
+```
+
+Two kinds of tests only run when asked for:
+
+```sh
+# On your real Mac. Needs both permissions, and a minute of hands off.
+TOOLAZY_LIVE=1 go test -run Live -v ./src/internal/desktop
+
+# With a model that's installed in Ollama, on the simulated Mac.
+TOOLAZY_LOCAL_MODEL=gemma4:latest go test -run LocalModel -v ./src/internal/desktop
+```
+
+Tests are next to what they test. Those that go all the way from a model, an MCP
+client or a voice to a click are in `desktop`, beside the simulated Mac in
+`fake_test.go`: `models_test.go`, `mcp_test.go` and `conversation_test.go`.
+
+Fakes that several packages need have their own package: `voice/voicetest` has a
+microphone and a loudspeaker, and `provider/providertest` has model servers.
+
+Reading the keyboard layout and AppKit only work on the process's main thread. A
+package whose tests need them locks that thread and has a `TestMain`, like
+`desktop` and `keyboard`.

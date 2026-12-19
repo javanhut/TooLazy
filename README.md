@@ -7,7 +7,7 @@ Lets any AI see and control your Mac, in the spirit of OpenAI's Skydive. One nat
 You need macOS 14 or later, Go 1.23 or later, and Apple's Command Line Tools (`xcode-select --install`).
 
 ```sh
-go build -o toolazy .
+go build -o toolazy ./src/cmd/toolazy
 ./toolazy doctor --request
 ```
 
@@ -24,13 +24,17 @@ imlazy build
 imlazy install
 ```
 
-`imlazy install` runs `go install .`. Add `GOBIN` to your PATH, or `$(go env GOPATH)/bin` if `GOBIN` is unset. Then use `toolazy` in place of `./toolazy` in the examples below.
+`imlazy install` runs `go install ./src/cmd/toolazy`. Add `GOBIN` to your PATH, or `$(go env GOPATH)/bin` if `GOBIN` is unset. Then use `toolazy` in place of `./toolazy` in the examples below.
 
 macOS gives Accessibility and Screen Recording permission to the app that _starts_ toolazy (your terminal, or your AI app). Turn both on in System Settings > Privacy & Security, then restart that app.
 
 ## Use it
 
-**From an AI app that supports MCP**, register this command, using the full path:
+There are two ways: give TooLazy to an AI app you already use, or have TooLazy run a model you choose. The tools and the approvals are the same.
+
+### From Claude, Cursor or another AI app
+
+The app's own model does the thinking, over MCP. Register this command, using the full path:
 
 ```json
 {
@@ -40,15 +44,32 @@ macOS gives Accessibility and Screen Recording permission to the app that _start
 }
 ```
 
-**With any model behind an OpenAI-compatible API that supports tool calling:**
+- **Cursor:** put it in `~/.cursor/mcp.json`, with `"type": "stdio"` beside `command`.
+- **Claude Desktop:** put it in `claude_desktop_config.json` (Settings > Developer > Edit Config).
+- **Claude Code:** `claude mcp add --transport stdio toolazy -- /path/to/toolazy mcp`
+
+What TooLazy reads off the screen goes to that app's model. On the first call, macOS asks for permission on behalf of that app. The app can cancel a call while it runs.
+
+### With a model you choose
 
 ```sh
-# Local, through Ollama. Nothing leaves your Mac.
-./toolazy run --model gemma4 "Make a new note in TextEdit that says hello"
+# Ollama, the default. --local refuses any model that doesn't provably run on this Mac.
+./toolazy run --local --model gemma4 "Make a new note in TextEdit that says hello"
 
-# Hosted. Your screen contents are sent to this server.
+# llama.cpp. Its server needs --jinja for tool calls, and --mmproj for pictures.
+./toolazy run --local --base-url http://localhost:8080/v1 --model any "..."
+
+# Claude. Sign in first: ant auth login
+export ANTHROPIC_AUTH_TOKEN=$(ant auth print-credentials --access-token)   # or set ANTHROPIC_API_KEY
+./toolazy run --provider claude "..."
+
+# Any other server with OpenAI's chat format. Use the model's name as the server knows it.
 TOOLAZY_API_KEY=... ./toolazy run --base-url https://example.com/v1 --model some-model "..."
 ```
+
+There's no list of supported models. A model needs **tool calling**, or it can't do anything. Without **vision** it works from the list of what's on the screen. Ollama and llama.cpp say what a model can do, and TooLazy adjusts or refuses; with other servers, use `--no-images` for a model without vision. Models that give positions from 0 to 1000, as some Qwen and Gemini models do, need `--grid`.
+
+TooLazy says where the model runs before it starts, and never switches to another server by itself. Ollama models ending in `cloud` don't run on your Mac.
 
 Leave out the task to chat. You can keep typing while it works: tasks wait their turn, and `/now TEXT` tells it something about the current one. `/pause`, `/resume`, `/stop`, `/queue` and `/clear` do what they say.
 
@@ -56,14 +77,33 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 | ---------------- | ------------------------------------------------------------------------------------------- |
 | `--app TextEdit` | Only see and use that app. Repeat for several.                                              |
 | `--display 2`    | Use another display. `toolazy displays` lists them, and the AI can switch by itself.        |
-| `--voice`        | Say tasks aloud and hear the answers.                                                       |
+| `--voice`        | Start with the microphone on, and speak the answers.                                        |
+| `--speak`        | Speak the answers even while the microphone is off.                                         |
+| `--local`        | Refuse a model that doesn't provably run on this Mac.                                       |
+| `--effort LEVEL` | How hard the model thinks, if it knows this setting.                                        |
+| `--no-widget`    | Don't show the sloth.                                                                       |
 | `--no-images`    | For models without vision.                                                                  |
 | `--grid`         | For models that give positions from 0 to 1000.                                              |
 | `--metrics FILE` | Add a line of JSON per task: time, calls, failures, outcome. Nothing about the task itself. |
 
 ### Voice
 
-`--voice` also needs Microphone and Speech Recognition permission. Speech is recognized on your Mac only; if it can't be for your language, voice doesn't start. Talk over the AI to silence it. "Stop", "pause" and "resume" work at any time, and anything else you say during a task is passed on to it. Approvals always take a click, because any video could say "allow".
+Press the sloth's microphone, or start with `--voice`. It keeps listening while it works, until you press the button again or say "stop listening". The button is red while it listens. The first time, macOS asks for Microphone and Speech Recognition permission.
+
+- **Speech is recognized on your Mac only.** If it can't be for your language, voice doesn't start. The text of what you say does go to the model you chose.
+- **Say what to do, and it does it.** It answers aloud, sentence by sentence, while the model is still writing.
+- **Talk over it** to silence it. What you say reaches the model at once, and steps that haven't run yet don't.
+- **"Stop", "pause", "resume"** and "be quiet" work at any time.
+- **"Start dictation"** types what you say, until "stop dictation".
+- **Approvals always take a click**, because any video could say "allow".
+
+### Quick commands
+
+Plain commands run at once, without a model, spoken or typed: "open Safari", "switch to Notes", "scroll down", "click Save", "press escape", "new tab", "go back", "undo", "clear the drawings". They go through the same checks and approvals.
+
+### The sloth
+
+It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on. A paw follows the AI's pointer, with a ring where it clicks.
 
 ## How it stays quick
 
@@ -94,20 +134,31 @@ These are rules of thumb, not a sandbox. They can't know that a harmless-looking
 
 - One display at a time.
 - With apps that draw their own interface (games, some creative tools), the model needs vision, and each kind of step needs your approval once.
-- Dialogs inside web pages aren't recognized as dialogs.
-- The model gets pictures, not live video or sound, and its answer is spoken once it's complete.
+- The model gets pictures and text, not live video or sound. Voice is turned into text on your Mac, and answers back into speech.
+- Much of this has only been tested on a simulated Mac. [Feature gaps](docs/FEATURE_GAPS.md) says exactly what has and hasn't.
 
 ## Develop
 
 ```sh
-go test ./...                              # on a simulated Mac; needs no permission
-TOOLAZY_LIVE=1 go test -run Live -v .      # on your real one
+go test ./...                                                  # on a simulated Mac; needs no permission
+TOOLAZY_LIVE=1 go test -run Live -v ./src/internal/desktop     # on your real one
 ```
 
 The live tests open a small app of their own and need both permissions and a minute without touching the mouse. They cover typing, approvals, dialogs, takeover, custom interfaces and a second display, and report success rate and latency.
 
-Everything that talks to macOS is in `internal/mac`. The engine (`desktop.go`) reaches it through the `host` interface, and `risk.go` has the approval rules.
+The source is in `src/`:
+
+- `src/cmd/toolazy` is the command.
+- `src/internal/desktop` is the engine. Its approval rules are in `risk.go`.
+- `src/internal/mac` is everything that talks to macOS.
+- The other packages in `src/internal` do one thing each, such as `agent`, `provider`, `session`, `voice` and `mcp`.
+
+The [development guide](docs/DEVELOPMENT.md) describes every package, and where tests go.
 
 ## Documentation
 
-See the [roadmap](docs/ROADMAP.md).
+- [Development](docs/DEVELOPMENT.md): layout, building and testing
+- [Architecture](docs/ARCHITECTURE.md): how it's meant to behave, and why
+- [Roadmap](docs/ROADMAP.md): what's done, and what's left
+- [Feature gaps](docs/FEATURE_GAPS.md): what isn't built, what isn't tested, and what was measured
+- [Portability gaps](docs/PORTABILITY_GAPS.md): what Windows and Linux need

@@ -1,0 +1,96 @@
+// Package avatar is the sloth on the screen that shows what TooLazy is up to.
+package avatar
+
+import (
+	"sync"
+	"time"
+
+	"toolazy/src/internal/mac"
+	"toolazy/src/internal/notice"
+	"toolazy/src/internal/phrase"
+	"toolazy/src/internal/session"
+	"toolazy/src/internal/voice"
+)
+
+// Avatar is the sloth on the screen: it shows what the session and the voice are
+// up to.
+type Avatar struct {
+	Session *session.Session
+	Voice   *voice.Voice // nil if there's nobody to talk to, as when another app is in charge
+
+	mu      sync.Mutex
+	caption string
+	until   time.Time
+}
+
+// Caption shows a text beside it for long enough to read.
+func (a *Avatar) Caption(text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	text = phrase.Clipped(phrase.OneLine(text), 160)
+	a.caption, a.until = text, time.Now().Add(2*time.Second+time.Duration(len(text))*60*time.Millisecond)
+}
+
+// widget is what it looks like now.
+func (a *Avatar) widget(now time.Time) mac.Widget {
+	doing, working, paused := a.Session.Now()
+	shown := mac.Widget{Working: working || doing == session.Acting || doing == session.Asking, Paused: paused}
+	a.mu.Lock()
+	if now.Before(a.until) {
+		shown.Caption = a.caption
+	}
+	a.mu.Unlock()
+	speaking := false
+	if a.Voice != nil {
+		if shown.Microphone = a.Voice.Listening(); shown.Microphone {
+			shown.Level = a.Voice.Ear.Level()
+		}
+		speaking = a.Voice.Mouth.Saying()
+	}
+	switch {
+	case paused:
+		shown.Mood = mac.Paused
+	case doing == session.Asking:
+		shown.Mood, shown.Caption = mac.Asking, "May I? Please answer my question."
+	case doing == session.Acting:
+		shown.Mood = mac.Acting
+	case speaking:
+		shown.Mood = mac.Speaking
+	case doing == session.Thinking:
+		shown.Mood = mac.Thinking
+	case shown.Microphone:
+		shown.Mood = mac.Listening
+	}
+	return shown
+}
+
+// Run keeps the screen up to date for as long as the program runs.
+func (a *Avatar) Run(show func(mac.Widget)) {
+	for last := (mac.Widget{Mood: -1}); ; time.Sleep(80 * time.Millisecond) {
+		if now := a.widget(time.Now()); now != last {
+			show(now)
+			last = now
+		}
+	}
+}
+
+// ToggleMicrophone is what pressing its microphone does.
+func (a *Avatar) ToggleMicrophone() {
+	if a.Voice == nil {
+		return
+	}
+	on := !a.Voice.Listening()
+	if on {
+		a.Caption("One moment…")
+	}
+	err := a.Voice.SetListening(on)
+	switch {
+	case err != nil:
+		notice.Logf("Couldn't start listening: %v.", err)
+		a.Caption("I can't listen: " + err.Error())
+	case on:
+		a.Caption("I'm listening. What should I do?")
+	default:
+		a.Caption("The microphone is off.")
+	}
+}

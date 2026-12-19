@@ -36,15 +36,19 @@ run = ["echo Hello from imlazy!"]
 # run.darwin = ["go build -o app"]
 # run.windows = ["go build -o app.exe"]
 
+[commands.run]
+desc = "Choose a model and run TooLazy from source (or pass -- --model NAME)"
+run = ["go run ./src/cmd/toolazy run"]
+
 [commands.build]
 desc = "Build the TooLazy binary"
-run.linux = ["go build -o toolazy ./src/toolazy"]
-run.darwin = ["go build -o toolazy ./src/toolazy"]
-run.windows = ["go build -o toolazy.exe ./src/toolazy"]
+run.linux = ["go build -o toolazy ./src/cmd/toolazy"]
+run.darwin = ["go build -o toolazy ./src/cmd/toolazy"]
+run.windows = ["go build -o toolazy.exe ./src/cmd/toolazy"]
 
 [commands.install]
 desc = "Install TooLazy with go install"
-run = ["go install ./src/toolazy"]
+run = ["go install ./src/cmd/toolazy"]
 
 [commands.fmt]
 desc = "Format Go source files"

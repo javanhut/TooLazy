@@ -4,7 +4,7 @@ TooLazy should let a person speak or type a task, see what the assistant is doin
 
 ## Starting point
 
-This is a design for the next implementation passes. The current Go command lives at the repository root. `desktop.go`, `host.go`, `risk.go` and `marks.go` implement desktop operations against a macOS host and a simulated test host. `internal/mac/` contains the native implementation. The provider adapters, quick commands, voice interfaces and widget exist in source. Their integration is in progress. Build success, live behavior and cross-platform support are separate claims.
+This is a design for the next implementation passes. The Go command is in `src/cmd/toolazy`, and the packages it puts together are in `src/internal` (see [Development](DEVELOPMENT.md#layout)). `src/internal/desktop` implements desktop operations against a macOS host and a simulated test host. `src/internal/mac` contains the native implementation. The provider adapters, quick commands, voice and widget are wired into the command and tested on the simulated host. Build success, live behavior and cross-platform support are separate claims.
 
 The contracts below are design targets. Report first-use prompts, cursor feedback and each client or model integration as unverified until tested in the named environment.
 
@@ -15,22 +15,22 @@ See [Portability and desktop verification gaps](PORTABILITY_GAPS.md) for source 
 | Mode | Who chooses the model? | Interface |
 |---|---|---|
 | `toolazy mcp` | The external client, such as Claude Code or a compatible Cursor agent | The client launches TooLazy locally and calls `see`, `act` and `show` over MCP stdio. This path needs no TooLazy model credentials. |
-| `toolazy run` | The person running TooLazy | TooLazy's agent calls a tool-capable provider. The adapters target OpenAI-compatible Chat Completions (`openai.go`) and Anthropic Messages (`claude.go`). Verify CLI selection as startup wiring stabilizes. |
+| `toolazy run` | The person running TooLazy | TooLazy's agent calls a tool-capable provider. The adapters target OpenAI-compatible Chat Completions (`provider/openai.go`) and Anthropic Messages (`provider/claude.go`). `--provider` selects one. |
 
-Keep both paths on `callTool` and the same approval policy. An MCP client can forward received text and images to its own model, even when the server runs locally. Honor app and image restrictions before returning results. Never transfer client credentials to a provider. OpenAI compatibility describes outbound model requests. TooLazy exposes no OpenAI-compatible HTTP server.
+Keep both paths on `desktop.CallTool` and the same approval policy. An MCP client can forward received text and images to its own model, even when the server runs locally. Honor app and image restrictions before returning results. Never transfer client credentials to a provider. OpenAI compatibility describes outbound model requests. TooLazy exposes no OpenAI-compatible HTTP server.
 
-**Evidence and limits.** `mcp.go` handles initialization, ping, tool discovery and calls over newline-delimited JSON-RPC. `TestMCP` uses in-memory messages and a fake caller. [Claude Code](https://code.claude.com/docs/en/mcp) and the [Cursor SDK](https://cursor.com/blog/typescript-sdk) document local stdio support. Neither client has been verified end to end here. Check the specific client version and launch environment before claiming compatibility. The server processes calls synchronously and cannot yet honor in-flight `notifications/cancelled`.
+**Evidence and limits.** `src/internal/mcp` handles initialization, ping, tool discovery, calls and cancellation over newline-delimited JSON-RPC. `TestMCP` uses in-memory messages and a fake caller. The `TestMCPC*` tests in `src/internal/desktop` run a client against the simulated Mac, including cancelling a call and closing a pending approval. [Claude Code](https://code.claude.com/docs/en/mcp) and the [Cursor SDK](https://cursor.com/blog/typescript-sdk) document local stdio support. Neither client has been verified end to end here. Check the specific client version and launch environment before claiming compatibility. Tool calls run one at a time, beside the reading, so `notifications/cancelled` can end the one in progress.
 
 **Acceptance check.** For each client, use a local fixture to verify discovery, text-only observation, optional image handling, an annotation, a denied action and a permitted action. Verify local stop independently of client cancellation. Test each provider separately with ordered tool results and interrupted streams.
 
 ## Execution contracts
 
-Keep one active desktop operation per session. The CLI, widget and voice feed `Session`. An idle instruction becomes a task. While busy, queue a new task with `Add` or steer the current task with `Say`. MCP calls enter the same serialized desktop path through `callTool`. Keep MCP stdout reserved for protocol messages.
+Keep one active desktop operation per session. The CLI, widget and voice feed `Session`. An idle instruction becomes a task. While busy, queue a new task with `Add` or steer the current task with `Say`. MCP calls enter the same serialized desktop path through `desktop.CallTool`. Keep MCP stdout reserved for protocol messages.
 
 | Owner | Contract |
 |---|---|
 | Session and agent | Own the queue, task context, pause and cancellation. Try `Desktop.Quick` for unambiguous local commands. Only an unhandled command goes to the selected model. Never retry a failed action through another route. |
-| Provider | Keep `Say`, `Reply(ctx, heard)`, `Answer` and `Cut` from `provider.go`. Translate the selected API into ordered turns. Stream text immediately. Pass only complete tool calls to the agent for validation and execution. Return results in order. |
+| Provider | Keep `Say`, `Reply(ctx, heard)`, `Answer` and `Cut` from `provider.Provider`. Translate the selected API into ordered turns. Stream text immediately. Pass only complete tool calls to the agent for validation and execution. Return results in order. |
 | Desktop core | Own screen generations, element numbers, coordinates, app restrictions, risk decisions and verification. Only this layer may authorize desktop input. |
 | OS adapter | Implement the existing `host` responsibilities. Report available capabilities and errors, own native handles, translate roles and keys, and release resources on cancellation. Surface failed input delivery so the core can stop. |
 | Voice and UI | Publish recognition, playback and user events. Render session state. Send commands through the core. Keep native event loops free of network, recognition and model work. |
@@ -75,8 +75,8 @@ Expose unsupported capabilities in diagnostics and tool results. A build-only ad
 
 ## Delivery order
 
-1. Keep the source migration on hold until Claude explicitly pauses edits. Then recheck the working tree, reconcile startup and session wiring, and establish a macOS baseline before moving files.
-2. Keep `go.mod`, `lazy.toml` and installation instructions at root. Move the command and its tests together to `src/toolazy/`. Move native code and fixtures under `src/internal/`. Keep design and test guidance in `docs/`. Update imports and fixture paths together.
-3. Keep `imlazy build` and `imlazy install`. Change Go targets from `.` to `./src/toolazy` with `toolazy.exe` on Windows. Validate and dry-run on each host. No Makefile.
+1. Done on 2026-12-19: startup and session wiring were reconciled, with a passing macOS baseline of simulated tests before and after the files moved.
+2. Done on 2026-12-19: the command is in `src/cmd/toolazy` and everything else in packages under `src/internal`. `go.mod`, `lazy.toml` and installation instructions stay at the root, and design and test guidance in `docs/`.
+3. Keep `imlazy build` and `imlazy install`. Their Go target is `./src/cmd/toolazy`, with `toolazy.exe` on Windows. Both were dry-run on macOS. Validate on each other host. No Makefile.
 4. Extract shared types into `src/internal/platform/`. Select backends through OS-specific Go files. Isolate Darwin sources and fixture startup. Keep policy and simulated tests portable. Add dependencies only for a demonstrated backend need.
 5. Run `go test ./...` and native builds separately. Test stale targets, approval races, dropped streams, echo and interruption with synthetic inputs. With explicit consent, verify each backend against a dedicated fixture, including scaling, annotations, input release and voice. Record capabilities by OS and desktop session. A dry run, successful build or model completion alone cannot establish desktop control.

@@ -1,0 +1,54 @@
+package avatar
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"toolazy/src/internal/mac"
+	"toolazy/src/internal/session"
+	"toolazy/src/internal/voice"
+	"toolazy/src/internal/voice/voicetest"
+)
+
+// TestWidgetMicrophone covers what its button does, and that the state it shows is
+// the microphone's own.
+func TestWidgetMicrophone(t *testing.T) {
+	control := session.New(nil)
+	ear := &voicetest.Ear{}
+	sloth := &Avatar{Session: control, Voice: &voice.Voice{Ear: ear, Mouth: &voicetest.Mouth{}, Session: control}}
+	look := func() mac.Widget { return sloth.widget(time.Now()) }
+	if got := look(); got.Mood != mac.Asleep || got.Microphone {
+		t.Errorf("at first: %+v", got)
+	}
+	ear.Fails = errors.New("macOS hasn't granted Microphone access")
+	sloth.ToggleMicrophone()
+	if got := look(); got.Microphone || !strings.Contains(got.Caption, "macOS hasn't granted") {
+		t.Errorf("without permission: %+v", got)
+	}
+	ear.Fails = nil
+	sloth.ToggleMicrophone()
+	if got := look(); got.Mood != mac.Listening || !got.Microphone || got.Level != 0.5 || !ear.On {
+		t.Errorf("after pressing it: %+v", got)
+	}
+	control.Add("work")
+	control.Next()
+	control.Doing(session.Acting)
+	if got := look(); got.Mood != mac.Acting || !got.Microphone || !got.Working {
+		t.Errorf("while working: %+v", got)
+	}
+	control.Pause()
+	if got := look(); got.Mood != mac.Paused || !got.Microphone {
+		t.Errorf("paused: %+v", got)
+	}
+	control.Resume()
+	sloth.ToggleMicrophone()
+	if got := look(); got.Microphone || ear.On {
+		t.Errorf("after pressing it again: %+v", got)
+	}
+	control.Done()
+	if got := look(); got.Mood != mac.Asleep {
+		t.Errorf("at the end: %+v", got)
+	}
+}
