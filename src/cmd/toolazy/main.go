@@ -358,6 +358,12 @@ func runTasks(parsed command) error {
 	voice := &voice.Voice{Ear: voice.MacEar{}, Mouth: voice.MacMouth{}, Session: control, AloudAlways: parsed.speak || parsed.voice}
 	sloth := &avatar.Avatar{Session: control, Voice: voice}
 	voice.Caption = sloth.Caption
+	if !parsed.noWidget {
+		// Show the sloth during setup without queuing microphone clicks
+		// that could turn listening back off as soon as it starts.
+		mac.ShowWidget(false, false)
+		go sloth.Run(mac.SetWidget)
+	}
 	asking := func(text string) {
 		control.Doing(session.Asking)
 		notice.Logf("%s", text)
@@ -376,7 +382,6 @@ func runTasks(parsed command) error {
 	go control.Obey(func() {}, sloth.ToggleMicrophone)
 	if !parsed.noWidget {
 		mac.ShowWidget(true, true)
-		go sloth.Run(mac.SetWidget)
 	}
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
 	worker := agent.New(chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {

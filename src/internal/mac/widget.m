@@ -492,7 +492,12 @@ static void animate(void) {
 
 void tl_widget_init(int can_listen, int can_ask) {
     tl_on_main(^{
-        if (gWidget != nil) return;
+        if (gWidget != nil) {
+            gWidget.canListen = can_listen != 0;
+            gWidget.canAsk = can_ask != 0;
+            [gWidget arrange];
+            return;
+        }
         NSRect screen = NSScreen.screens.firstObject.visibleFrame;
         NSRect frame = NSMakeRect(NSMaxX(screen) - kWidth - 16, NSMinY(screen) + 16, kWidth, kHeight);
         gWidget = [[TLWidget alloc] initWithFrame:NSMakeRect(0, 0, kWidth, kHeight)];
