@@ -31,3 +31,16 @@ func TestWorkRunsTheQueueAndWritesMetrics(t *testing.T) {
 		t.Errorf("metrics: %s, %v", data, err)
 	}
 }
+
+func TestDictationDoesNotSpeakOverNextPhrase(t *testing.T) {
+	s := session.New(nil)
+	s.Add("type “Hello”")
+	s.Add("open Notes")
+	s.Close()
+	var replies []string
+	quick := func(task string) (string, bool, error) { return task, true, nil }
+	err := Work(&Agent{}, s, "", quick, func(text string) { replies = append(replies, text) })
+	if err != nil || len(replies) != 1 || replies[0] != "open Notes" {
+		t.Fatalf("got %q, %v", replies, err)
+	}
+}

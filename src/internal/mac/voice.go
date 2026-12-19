@@ -10,7 +10,7 @@ import (
 	"unsafe"
 )
 
-// StartListening asks for permission if needed, then hears the person through the
+// StartListening requires prior speech and microphone permission. It opens the
 // microphone. echoes means it may hear our own voice too.
 func StartListening() (echoes bool, err error) {
 	var reason [errorMax]C.char

@@ -98,3 +98,24 @@ func TestPatience(t *testing.T) {
 		}
 	}
 }
+
+func TestDictationQueuesWhileTyping(t *testing.T) {
+	s := session.New(nil)
+	ear := &voicetest.Ear{}
+	v := &Voice{Ear: ear, Mouth: &voicetest.Mouth{}, Session: s}
+	v.obey("dictate")
+	for i, text := range []string{"One", "two", "three"} {
+		ear.Hear(text, time.Now().Add(-2*time.Second))
+		v.listen(time.Now())
+		if i == 0 {
+			s.Close()
+			if _, task, ok := s.Next(); !ok || task != "type “One”" {
+				t.Fatal(task)
+			}
+		}
+	}
+	if s.Spoken() || !reflect.DeepEqual(s.Waiting(), []string{"type “ two”", "type “ three”"}) {
+		t.Fatalf("interrupted=%v, queued=%q", s.Spoken(), s.Waiting())
+	}
+	s.Done()
+}

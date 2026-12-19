@@ -9,6 +9,7 @@ import (
 
 	"toolazy/src/internal/mac"
 	"toolazy/src/internal/notice"
+	"toolazy/src/internal/permission"
 	"toolazy/src/internal/phrase"
 	"toolazy/src/internal/session"
 )
@@ -43,7 +44,12 @@ type Mouth interface {
 // MacEar recognizes speech with macOS, only ever on this Mac.
 type MacEar struct{}
 
-func (MacEar) Open() (bool, error) { return mac.StartListening() }
+func (MacEar) Open() (bool, error) {
+	if !permission.SetUp(permission.Mac{}, permission.ToListen, 2*time.Minute, func(text string) { notice.Logf("%s", text) }) {
+		return false, notice.Errorf("voice needs Microphone and Speech Recognition access")
+	}
+	return mac.StartListening()
+}
 
 func (MacEar) Close() { mac.StopListening() }
 
@@ -152,7 +158,7 @@ func (v *Voice) SetListening(on bool) error {
 	round := v.round
 	v.mu.Unlock()
 	v.Session.SetMicrophone(true)
-	notice.Logf("Listening. Say what to do, or “stop”, “pause”, “resume” or “stop listening”.")
+	notice.Logf("Listening. Say a task, or focus a text field and say “start dictation”. Say “stop dictation” to return to commands or “stop listening” to mute.")
 	go v.run(round)
 	return nil
 }
@@ -326,22 +332,28 @@ func (v *Voice) listen(now time.Time) {
 	}
 	v.Ear.Next()
 	notice.Logf("Heard: %s", text)
-	v.Session.Say(v.dictation(text))
+	if order, ok := v.dictation(text); ok {
+		// Queue each phrase even while the previous one is being typed. Say
+		// would interrupt the current task and pass the phrase to the model.
+		v.Session.Add(order)
+	} else {
+		v.Session.Say(text)
+	}
 }
 
 // dictation turns what was said into an order to type it, if that's what the
 // person wants. It goes through the same checks as any other typing.
-func (v *Voice) dictation(text string) string {
+func (v *Voice) dictation(text string) (string, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if !v.dictating || v.Session.Working() {
-		return text
+	if !v.dictating {
+		return "", false
 	}
 	if v.dictated {
 		text = " " + text
 	}
 	v.dictated = true
-	return phrase.TypeOrder + text + "”"
+	return phrase.TypeOrder + text + "”", true
 }
 
 // Finish waits until everything has been said.

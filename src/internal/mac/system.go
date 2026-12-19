@@ -39,6 +39,17 @@ func OpenPrivacySettings(page string) {
 	C.tl_open_privacy(cPage)
 }
 
+// ShowDragHelper puts TooLazy's icon beside System Settings, for the person to drag
+// into the list there. It takes the installed app, and Run.
+func ShowDragHelper(text string) {
+	cText := C.CString(text)
+	defer C.free(unsafe.Pointer(cText))
+	C.tl_guide_show(cText)
+}
+
+// HideDragHelper puts the icon away again.
+func HideDragHelper() { C.tl_guide_hide() }
+
 // App is a running app.
 type App struct {
 	PID    int

@@ -13,9 +13,11 @@ toolazy doctor --request
 
 This puts `TooLazy.app` in `~/Applications`, and a `toolazy` command for it in `GOBIN`, or in `$(go env GOPATH)/bin` if that's unset. Add that to your PATH.
 
-Installed like this, TooLazy has macOS permissions of its own. It signs with the first Apple certificate in your keychain, or the one in `TOOLAZY_SIGN_IDENTITY`. Without any, macOS forgets the permissions whenever a build changes; the installer says what to do then.
+Installed like this, TooLazy has macOS permissions of its own. It signs with the first Apple certificate in your keychain, or the one in `TOOLAZY_SIGN_IDENTITY`. Without any, macOS takes every changed build for another app, so the installer clears the old permissions and you give them again.
 
 `imlazy build` (or `go build -o toolazy ./src/cmd/toolazy`) only makes a plain `./toolazy`. macOS gives its permissions to the app that _starts_ it, such as your terminal, and so to everything else you start from there.
+
+To give Accessibility or Screen Recording, drag TooLazy's icon into the list: TooLazy opens System Settings at the right page and shows the icon next to it. macOS may ask for your password.
 
 | Permission | When it's asked for |
 | --- | --- |
@@ -82,6 +84,10 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 | `--metrics FILE` | Add a line of JSON per task: time, calls, failures, outcome. Nothing about the task itself. |
 
 ### Voice
+
+From the checkout, `imlazy run` builds and starts `.build/TooLazy Dev.app` with `--voice`. Give **TooLazy Dev** Accessibility, Microphone and Speech Recognition access. The development app has separate permissions from the installed app. After a changed ad-hoc build, you may need to remove the old Accessibility entry and add the new one. To start with the microphone off, use `sh scripts/run.sh run`.
+
+For dictation, click in a text field, say “start dictation”, pause, then speak. Say “stop dictation” to return to voice commands. Successful typing stays silent so you can keep speaking.
 
 Press the sloth's microphone, or start with `--voice`. It keeps listening while it works, until you press the button again or say "stop listening". The button is red while it listens. The first time, macOS asks for Microphone and Speech Recognition permission.
 

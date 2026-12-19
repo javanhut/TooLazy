@@ -54,6 +54,11 @@ int tl_restart(const char *path, char *const *arguments);
 int tl_launcher(char *out, int capacity);
 // Opens System Settings at a page of Privacy & Security, such as "Microphone".
 void tl_open_privacy(const char *page);
+// Shows our app's icon beside System Settings, for the person to drag into the list
+// there. text says what it's for. Does nothing unless we run from an app bundle.
+// The person's drag only arrives while tl_run is running.
+void tl_guide_show(const char *text);
+void tl_guide_hide(void);
 
 // MARK: Display
 

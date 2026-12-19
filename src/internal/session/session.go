@@ -155,13 +155,6 @@ func (s *Session) Spoken() bool {
 	return len(s.notes) > 0
 }
 
-// Working is whether there's a task being worked on.
-func (s *Session) Working() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cancel != nil
-}
-
 // SetMicrophone says whether the person is being listened to.
 func (s *Session) SetMicrophone(on bool) {
 	s.update(func() {

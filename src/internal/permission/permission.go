@@ -17,13 +17,16 @@ type Permission struct {
 	page string // of Privacy & Security
 	// restart is whether a running app only gets it once it's opened again.
 	restart bool
+	// list is whether System Settings has a list for it that takes an app dragged
+	// there. The others only come from macOS's own question.
+	list bool
 }
 
 var (
-	Accessibility = Permission{"Accessibility", "read the interface, click and type", "Accessibility", false}
-	Recording     = Permission{"Screen Recording", "see the screen", "ScreenCapture", true}
-	Microphone    = Permission{"Microphone", "hear you", "Microphone", false}
-	Recognition   = Permission{"Speech Recognition", "turn what you say into text, on this Mac", "SpeechRecognition", false}
+	Accessibility = Permission{"Accessibility", "read the interface, click and type", "Accessibility", false, true}
+	Recording     = Permission{"Screen Recording", "see the screen", "ScreenCapture", true, true}
+	Microphone    = Permission{"Microphone", "hear you", "Microphone", false, false}
+	Recognition   = Permission{"Speech Recognition", "turn what you say into text, on this Mac", "SpeechRecognition", false, false}
 
 	// ToAct is needed to do anything at all. ToSee is only for pictures, so it's
 	// asked for once one is needed.
@@ -42,6 +45,10 @@ type privacy interface {
 	Ask(Permission)
 	// Settings shows the person where to change it.
 	Settings(Permission)
+	// Offer shows TooLazy's icon, to drag into the list in System Settings, until
+	// Withdraw.
+	Offer(Permission)
+	Withdraw()
 	// Launcher is the app the permissions go to: Itself, the app that started it, or
 	// "" if that's unknown.
 	Launcher() string
@@ -84,6 +91,12 @@ func (Mac) Ask(wanted Permission) {
 
 func (Mac) Settings(wanted Permission) { mac.OpenPrivacySettings(wanted.page) }
 
+func (Mac) Offer(wanted Permission) {
+	mac.ShowDragHelper(fmt.Sprintf("Drop the icon into %s in System Settings, so TooLazy can %s. macOS may ask for your password.", wanted.Name, wanted.Why))
+}
+
+func (Mac) Withdraw() { mac.HideDragHelper() }
+
 func (Mac) Launcher() string {
 	if mac.Itself() {
 		return Itself
@@ -93,8 +106,9 @@ func (Mac) Launcher() string {
 
 // SetUp walks the person through the permissions that are missing, one question at
 // a time, and reports whether all are there. It can only ask: macOS takes the
-// answer from the person alone. patience is how long to wait for each; half of it
-// without an answer, it opens System Settings at the right page.
+// answer from the person alone. The installed app opens System Settings at the right
+// page, and gives the person its icon to drag there. Otherwise macOS asks, and System
+// Settings opens after half of patience, which is how long to wait for each.
 func SetUp(on privacy, needed []Permission, patience time.Duration, say func(string)) bool {
 	var missing []Permission
 	for _, wanted := range needed {
@@ -126,13 +140,26 @@ func SetUp(on privacy, needed []Permission, patience time.Duration, say func(str
 }
 
 func obtain(on privacy, wanted Permission, launcher string, patience time.Duration, say func(string)) bool {
-	before := on.State(wanted)
-	say(fmt.Sprintf("%s, to %s: choose Open System Settings or Allow in the question from macOS, and turn on %s.", wanted.Name, wanted.Why, launcher))
-	shown := before == mac.Refused // macOS doesn't ask twice
-	if shown {
+	// A terminal may lack the usage descriptions macOS requires. Asking
+	// under that identity can terminate the process before Go gets an error.
+	if (wanted == Microphone || wanted == Recognition) && launcher != Itself && on.State(wanted) == mac.NotAsked {
+		say("To request voice permissions, use imlazy run or install TooLazy.app and run toolazy run --voice.")
+		return false
+	}
+	drag := wanted.list && launcher == Itself
+	shown := drag || on.State(wanted) == mac.Refused // macOS doesn't ask twice
+	if drag {
+		say(fmt.Sprintf("%s, to %s: drag the TooLazy icon into the list in System Settings. If TooLazy is there already, turn it on.", wanted.Name, wanted.Why))
 		on.Settings(wanted)
+		on.Offer(wanted)
+		defer on.Withdraw()
 	} else {
-		on.Ask(wanted)
+		say(fmt.Sprintf("%s, to %s: choose Open System Settings or Allow in the question from macOS, and turn on %s.", wanted.Name, wanted.Why, launcher))
+		if shown {
+			on.Settings(wanted)
+		} else {
+			on.Ask(wanted)
+		}
 	}
 	for began := time.Now(); time.Since(began) < patience; time.Sleep(min(patience/20, 500*time.Millisecond)) {
 		if on.State(wanted) == mac.Granted {
@@ -146,6 +173,9 @@ func obtain(on privacy, wanted Permission, launcher string, patience time.Durati
 		}
 	}
 	text := fmt.Sprintf("%s is still off. Turn on %s in System Settings > Privacy & Security > %s", wanted.Name, launcher, wanted.Name)
+	if drag {
+		text += ", or add it there with the + button"
+	}
 	if wanted.restart && launcher == Itself {
 		text += ". If it's on already, just run toolazy again, because macOS only tells apps when they start"
 	} else if wanted.restart {

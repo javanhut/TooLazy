@@ -37,8 +37,8 @@ run = ["echo Hello from imlazy!"]
 # run.windows = ["go build -o app.exe"]
 
 [commands.run]
-desc = "Choose a model and run TooLazy from source (or pass -- --model NAME)"
-run = ["go run ./src/cmd/toolazy run"]
+desc = "Choose a model and listen with TooLazy Dev (or pass -- --model NAME)"
+run = ["sh scripts/run.sh run --voice"]
 
 [commands.build]
 desc = "Build the TooLazy binary"

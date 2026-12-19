@@ -182,7 +182,10 @@ func main() {
 		fmt.Println(usage)
 		return
 	case "doctor":
-		os.Exit(doctor(parsed.request, parsed.voice))
+		// Asking shows a window, which needs the application loop below.
+		if !parsed.request {
+			os.Exit(doctor(false, parsed.voice))
+		}
 	case "displays":
 		for index, display := range mac.Displays() {
 			fmt.Println(describeDisplay(index+1, display))
@@ -286,6 +289,8 @@ func settle(ctx context.Context, parsed *command) error {
 // serve does what was asked and returns the exit code.
 func serve(parsed command) int {
 	switch parsed.name {
+	case "doctor":
+		return doctor(parsed.request, parsed.voice)
 	case "see":
 		engine := desktop.New(parsed.options, &desktop.MacHost{}, session.New(nil))
 		result := desktop.CallTool(engine, "see", map[string]any{"image": false})
@@ -353,12 +358,6 @@ func runTasks(parsed command) error {
 	voice := &voice.Voice{Ear: voice.MacEar{}, Mouth: voice.MacMouth{}, Session: control, AloudAlways: parsed.speak || parsed.voice}
 	sloth := &avatar.Avatar{Session: control, Voice: voice}
 	voice.Caption = sloth.Caption
-	go control.Obey(func() {}, sloth.ToggleMicrophone)
-	if !parsed.noWidget {
-		mac.ShowWidget(true, true)
-		go sloth.Run(mac.SetWidget)
-	}
-	// The sloth is already there by now, so it can say what it's waiting for.
 	asking := func(text string) {
 		control.Doing(session.Asking)
 		notice.Logf("%s", text)
@@ -370,10 +369,15 @@ func runTasks(parsed command) error {
 	go mac.PrepareSpeech()
 	if parsed.voice {
 		if err := voice.SetListening(true); err != nil {
-			return notice.Errorf("Couldn't start listening: %v.", err)
+			notice.Logf("Couldn't start listening: %v. You can still type tasks.", err)
 		}
 	}
 
+	go control.Obey(func() {}, sloth.ToggleMicrophone)
+	if !parsed.noWidget {
+		mac.ShowWidget(true, true)
+		go sloth.Run(mac.SetWidget)
+	}
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
 	worker := agent.New(chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
 		return desktop.CallTool(engine, name, arguments)

@@ -29,6 +29,15 @@ func (p *fakePrivacy) Ask(wanted Permission) {
 
 func (p *fakePrivacy) Settings(wanted Permission) { p.log = append(p.log, "settings "+wanted.page) }
 
+func (p *fakePrivacy) Offer(wanted Permission) {
+	p.log = append(p.log, "offer "+wanted.Name)
+	if p.granting[wanted.Name] {
+		p.states[wanted.Name] = mac.Granted
+	}
+}
+
+func (p *fakePrivacy) Withdraw() { p.log = append(p.log, "withdraw") }
+
 func (p *fakePrivacy) Launcher() string { return p.launcher }
 
 func TestPermissionSetUp(t *testing.T) {
@@ -76,7 +85,38 @@ func TestOwnPermissions(t *testing.T) {
 
 func TestOnlyAsksForWhatIsNeeded(t *testing.T) {
 	on := &fakePrivacy{states: map[string]mac.Consent{}, granting: map[string]bool{"Accessibility": true}, launcher: Itself}
-	if !SetUp(on, ToAct, 60*time.Millisecond, func(string) {}) || !reflect.DeepEqual(on.log, []string{"ask Accessibility"}) {
+	if !SetUp(on, ToAct, 60*time.Millisecond, func(string) {}) || !reflect.DeepEqual(on.log, []string{"settings Accessibility", "offer Accessibility", "withdraw"}) {
 		t.Errorf("did %q", on.log)
+	}
+}
+
+// TestDragging checks that the installed app offers its icon for the lists that take
+// one, and always puts it away, while the microphone still takes macOS's question.
+func TestDragging(t *testing.T) {
+	for name, test := range map[string]struct {
+		needed   []Permission
+		granting map[string]bool
+		ready    bool
+		log      []string
+	}{
+		"dragged": {[]Permission{Accessibility, Recording}, map[string]bool{"Accessibility": true, "Screen Recording": true}, true,
+			[]string{"settings Accessibility", "offer Accessibility", "withdraw", "settings ScreenCapture", "offer Screen Recording", "withdraw"}},
+		"ignored":    {ToAct, nil, false, []string{"settings Accessibility", "offer Accessibility", "withdraw"}},
+		"microphone": {[]Permission{Microphone}, map[string]bool{"Microphone": true}, true, []string{"ask Microphone"}},
+	} {
+		on := &fakePrivacy{states: map[string]mac.Consent{}, granting: test.granting, launcher: Itself}
+		ready := SetUp(on, test.needed, 60*time.Millisecond, func(string) {})
+		if ready != test.ready || !reflect.DeepEqual(on.log, test.log) {
+			t.Errorf("%s: ready %v, did %q", name, ready, on.log)
+		}
+	}
+}
+
+func TestVoicePromptNeedsApp(t *testing.T) {
+	for _, wanted := range ToListen {
+		on := &fakePrivacy{launcher: "Raven Terminal", states: map[string]mac.Consent{}}
+		if SetUp(on, []Permission{wanted}, time.Millisecond, func(string) {}) || len(on.log) != 0 {
+			t.Errorf("unsafe %s prompt: %v", wanted.Name, on.log)
+		}
 	}
 }

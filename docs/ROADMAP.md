@@ -27,8 +27,9 @@ tests yet.
    pointer, marks that follow or go with their subject, movable notes, the menu bar item.
 6. Quick commands without a model.
 7. MCP: calls can be cancelled, which also closes a question on the screen.
-8. Permissions: macOS asks when they're first needed, one at a time, with an
-   explanation of which app gets them.
+8. Permissions: asked for when they're first needed, one at a time, with an
+   explanation of which app gets them. The installed app opens System Settings and
+   shows its icon to drag into the list.
 9. Tests: simulated Mac, every model format and MCP from request to click, opt-in runs
    with local models, opt-in live suite, per-task metrics.
 

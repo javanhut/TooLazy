@@ -28,6 +28,11 @@ if [ -z "$identity" ]; then
 fi
 codesign --force --timestamp=none --sign "${identity:--}" "$build/TooLazy.app"
 
+# What macOS recognizes an app by: its certificate, or without one this exact build.
+identity_of() { codesign -d -r- "$1" 2>/dev/null || true; }
+before=$(identity_of "$app")
+after=$(identity_of "$build/TooLazy.app")
+
 mkdir -p "$HOME/Applications" "$bin"
 rm -rf "$app"
 mv "$build/TooLazy.app" "$app"
@@ -36,14 +41,17 @@ ln -sf "$app/Contents/MacOS/toolazy" "$bin/toolazy"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" || true
 
 echo "Installed $app, and the command $bin/toolazy."
-if [ -z "$identity" ]; then
+if [ "$before" != "$after" ]; then
+    # macOS takes this for another app. Its old permissions would still look on in
+    # System Settings without working, so clear them. These are only TooLazy's own.
+    tccutil reset Accessibility toolazy >/dev/null 2>&1 || true
+    tccutil reset ScreenCapture toolazy >/dev/null 2>&1 || true
     cat <<'END'
 
-There's no signing certificate, so macOS takes every changed build for another app.
-After one, TooLazy looks allowed in System Settings but isn't. Then run these, and
-allow it again:
-  tccutil reset Accessibility toolazy
-  tccutil reset ScreenCapture toolazy
-A free Apple Development certificate (Xcode > Settings > Accounts) avoids this.
+TooLazy needs your permission. When it starts, it opens System Settings and
+shows its icon: drag that into the list. To do it now, run: toolazy doctor --request
 END
+    if [ -z "$identity" ]; then
+        echo "A free Apple Development certificate (Xcode > Settings > Accounts) makes it last across builds."
+    fi
 fi

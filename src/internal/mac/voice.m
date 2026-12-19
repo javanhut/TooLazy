@@ -146,28 +146,13 @@ int tl_speech_permission(void) {
                                                                         : 1;
 }
 
-static BOOL permitted(char *error, int capacity) {
-    __block BOOL speech = NO;
-    BOOL microphone = NO;
-    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
-    [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
-        speech = status == SFSpeechRecognizerAuthorizationStatusAuthorized;
-        dispatch_semaphore_signal(ready);
-    }];
-    dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
-    dispatch_release(ready);
-    if (speech) microphone = tl_ask_for_microphone();
-    if (speech && microphone) return YES;
-    tl_copy(error, (size_t)capacity,
-            speech ? "macOS hasn't granted Microphone access to the app that started toolazy"
-                   : "macOS hasn't granted Speech Recognition to the app that started toolazy");
-    return NO;
-}
-
 int tl_voice_start(char *error, int capacity) {
     if (gEngine != nil) return 1;
     @autoreleasepool {
-        if (!permitted(error, capacity)) return 0;
+        if (tl_speech_permission() != 2 || tl_microphone_permission() != 2) {
+            tl_copy(error, (size_t)capacity, "Microphone and Speech Recognition must both be enabled");
+            return 0;
+        }
         if (gVoiceLock == nil) gVoiceLock = [[NSLock alloc] init];
         [gRecognizer release];
         gRecognizer = [[SFSpeechRecognizer alloc] init];  // the person's own language

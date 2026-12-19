@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"toolazy/src/internal/notice"
+	"toolazy/src/internal/phrase"
 	"toolazy/src/internal/session"
 	"toolazy/src/internal/wire"
 )
@@ -40,7 +42,8 @@ func Work(agent *Agent, session *session.Session, metrics string, quick func(str
 		} else {
 			fmt.Println(text)
 		}
-		if done || failed != nil {
+		// Speaking after each dictated phrase can drown out the next one.
+		if failed != nil || (done && !strings.HasPrefix(task, phrase.TypeOrder)) {
 			say(text)
 		}
 		notice.Logf("(%s)", agent.Last)
