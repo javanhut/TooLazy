@@ -10,6 +10,27 @@
 
 #pragma mark - Canvas
 
+static NSColor *ink(NSString *value, NSColor *fallback) {
+    if ([value isEqualToString:@"transparent"]) return NSColor.clearColor;
+    if (value.length != 7) return fallback;
+    unsigned long rgb = strtoul(value.UTF8String + 1, NULL, 16);
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
+                               green:((rgb >> 8) & 255) / 255.0
+                                blue:(rgb & 255) / 255.0 alpha:1];
+}
+
+static NSFont *drawing_font(NSDictionary *mark, NSFontWeight weight) {
+    CGFloat size = [mark[@"fontSize"] doubleValue] ?: 14;
+    NSString *name = mark[@"font"];
+    if ([name isEqualToString:@"mono"]) return [NSFont monospacedSystemFontOfSize:size weight:weight];
+    if ([name isEqualToString:@"serif"]) name = @"Georgia";
+    if (name.length && ![name isEqualToString:@"system"]) {
+        NSFont *font = [NSFont fontWithName:name size:size];
+        if (font) return font;
+    }
+    return [NSFont systemFontOfSize:size weight:weight];
+}
+
 @interface TLCanvas : NSView
 @property(nonatomic) BOOL active;
 // The top left of the display being drawn on, in global points.
@@ -23,28 +44,43 @@
 - (BOOL)isFlipped { return YES; }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [[NSColor systemOrangeColor] set];
     for (NSDictionary *mark in self.marks) {
+        [ink(mark[@"color"], NSColor.systemOrangeColor) setStroke];
+        CGFloat width = [mark[@"strokeWidth"] doubleValue];
         NSString *kind = mark[@"kind"];
         NSString *label = mark[@"label"];
         double x = [mark[@"x"] doubleValue] - self.origin.x, y = [mark[@"y"] doubleValue] - self.origin.y;
         double w = [mark[@"w"] doubleValue], h = [mark[@"h"] doubleValue];
-        if ([kind isEqualToString:@"line"]) {
+        if ([kind isEqualToString:@"line"] || [kind isEqualToString:@"connector"]) {
             NSBezierPath *path = [NSBezierPath bezierPath];
             [path moveToPoint:NSMakePoint(x, y)];
             [path lineToPoint:NSMakePoint(x + w, y + h)];
-            path.lineWidth = 4;
+            path.lineWidth = width ?: 4;
+            if ([kind isEqualToString:@"connector"]) {
+                double length = hypot(w, h);
+                if (length == 0) continue;
+                double head = MIN(length * 0.45, 12 + 2 * path.lineWidth);
+                double dx = w * head / length, dy = h * head / length;
+                [path moveToPoint:NSMakePoint(x + w - dx + dy * 0.45, y + h - dy - dx * 0.45)];
+                [path lineToPoint:NSMakePoint(x + w, y + h)];
+                [path lineToPoint:NSMakePoint(x + w - dx - dy * 0.45, y + h - dy + dx * 0.45)];
+                path.lineJoinStyle = NSLineJoinStyleRound;
+            }
             path.lineCapStyle = NSLineCapStyleRound;  // so pieces of a curve join up
             [path stroke];
-            [self caption:label at:NSMakePoint(x, y + 12)];
+            [self caption:label style:mark at:NSMakePoint(x, y + 12)];
         } else if ([kind isEqualToString:@"circle"] || [kind isEqualToString:@"box"]) {
             NSRect rect = NSInsetRect(NSMakeRect(x, y, w, h), -10, -10);
             NSBezierPath *ring = [kind isEqualToString:@"box"]
                                      ? [NSBezierPath bezierPathWithRoundedRect:rect xRadius:6 yRadius:6]
                                      : [NSBezierPath bezierPathWithOvalInRect:rect];
-            ring.lineWidth = 4;
+            if ([mark[@"fill"] length]) {
+                [ink(mark[@"fill"], NSColor.clearColor) setFill];
+                [ring fill];
+            }
+            ring.lineWidth = width ?: 4;
             [ring stroke];
-            [self caption:label at:NSMakePoint(x, y + h + 22)];  // clear of the ring
+            [self caption:label style:mark at:NSMakePoint(x, y + h + 22)];  // clear of the ring
         } else if ([kind isEqualToString:@"arrow"]) {
             // Point at the target, flipping near the edges so the tail stays visible.
             double dx = x > self.bounds.size.width - 120 ? -1 : 1;
@@ -57,39 +93,39 @@
             [path moveToPoint:NSMakePoint(x + 22 * dx, y + 4 * dy)];
             [path lineToPoint:tip];
             [path lineToPoint:NSMakePoint(x + 4 * dx, y + 22 * dy)];
-            path.lineWidth = 5;
+            path.lineWidth = width ?: 5;
             path.lineCapStyle = NSLineCapStyleRound;
             [path stroke];
-            [self caption:label at:NSMakePoint(tail.x, tail.y + (dy > 0 ? 6 : -34))];
+            [self caption:label style:mark at:NSMakePoint(tail.x, tail.y + (dy > 0 ? 6 : -34))];
         } else {
-            [self caption:label at:NSMakePoint(x, y)];
+            [self caption:label style:mark at:NSMakePoint(x, y)];
         }
     }
     if (self.active) {
-        [self caption:@"AI in control · press Esc twice to stop"
+        [self caption:@"AI in control · press Esc twice to stop" style:nil
                    at:NSMakePoint(NSMidX(self.bounds) - 140, NSMaxY(self.bounds) - 48)];
     }
 }
 
-- (void)caption:(NSString *)text at:(NSPoint)point {
+- (void)caption:(NSString *)text style:(NSDictionary *)mark at:(NSPoint)point {
     if (text.length == 0) return;
     NSDictionary *attributes = @{
-        NSFontAttributeName : [NSFont systemFontOfSize:14 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName : NSColor.whiteColor
+        NSFontAttributeName : drawing_font(mark, NSFontWeightMedium),
+        NSForegroundColorAttributeName : ink(mark[@"color"], NSColor.whiteColor)
     };
     NSAttributedString *string = [[NSAttributedString alloc] initWithString:text attributes:attributes];
-    NSRect box = [string boundingRectWithSize:NSMakeSize(320, 400)
+    CGFloat maxWidth = [mark[@"fontSize"] doubleValue] > 0 ? NSWidth(self.bounds) - 32 : 320;
+    NSRect box = [string boundingRectWithSize:NSMakeSize(MAX(1, maxWidth), MAX(1, NSHeight(self.bounds) - 24))
                                       options:NSStringDrawingUsesLineFragmentOrigin];
     box.origin = NSMakePoint(MAX(8, MIN(point.x, NSMaxX(self.bounds) - box.size.width - 24)),
                              MAX(8, MIN(point.y, NSMaxY(self.bounds) - box.size.height - 16)));
-    [[NSColor.blackColor colorWithAlphaComponent:0.82] setFill];
+    [ink(mark[@"background"], [NSColor.blackColor colorWithAlphaComponent:0.82]) setFill];
     NSBezierPath *background = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(box, -8, -5)
                                                                xRadius:8
                                                                yRadius:8];
     [background fill];
     [string drawWithRect:box options:NSStringDrawingUsesLineFragmentOrigin];
     [string release];
-    [[NSColor systemOrangeColor] set];
 }
 
 - (void)dealloc {
@@ -164,14 +200,17 @@ void tl_overlay_place(double x, double y, double w, double h) {
 
 // Copies marks, labels included, because the caller's memory is only borrowed.
 static NSMutableArray *copy_marks(const tl_mark *marks, int count) {
-    NSArray<NSString *> *kinds = @[ @"circle", @"arrow", @"text", @"box", @"line" ];
+    NSArray<NSString *> *kinds = @[ @"circle", @"arrow", @"text", @"box", @"line", @"connector" ];
     NSMutableArray *copied = [[NSMutableArray alloc] init];
     for (int index = 0; index < count; index++) @autoreleasepool {
         NSString *kind = kinds[(NSUInteger)marks[index].kind];
         NSString *label = marks[index].label == NULL ? @"" : [NSString stringWithUTF8String:marks[index].label];
         [copied addObject:@{
             @"kind" : kind, @"x" : @(marks[index].x), @"y" : @(marks[index].y),
-            @"w" : @(marks[index].w), @"h" : @(marks[index].h), @"label" : label ?: @""
+            @"w" : @(marks[index].w), @"h" : @(marks[index].h), @"label" : label ?: @"",
+            @"color" : @(marks[index].color ?: ""), @"fill" : @(marks[index].fill ?: ""),
+            @"font" : @(marks[index].font ?: ""), @"background" : @(marks[index].background ?: ""),
+            @"fontSize" : @(marks[index].font_size), @"strokeWidth" : @(marks[index].stroke_width)
         }];
     }
     return copied;
@@ -226,7 +265,8 @@ void tl_notes_show(const tl_mark *notes, int count) {
         [gNotes removeAllObjects];
         for (NSDictionary *note in copied) {
             NSTextField *text = [NSTextField wrappingLabelWithString:note[@"label"]];
-            text.font = [NSFont systemFontOfSize:14];
+            text.font = drawing_font(note, NSFontWeightRegular);
+            text.textColor = ink(note[@"color"], NSColor.labelColor);
             text.preferredMaxLayoutWidth = 260;
             NSStackView *stack = [NSStackView stackViewWithViews:@[ text ]];
             stack.edgeInsets = NSEdgeInsetsMake(10, 12, 12, 12);
@@ -238,6 +278,7 @@ void tl_notes_show(const tl_mark *notes, int count) {
                             backing:NSBackingStoreBuffered
                               defer:NO];
             panel.title = @"TooLazy note";
+            panel.backgroundColor = ink(note[@"background"], NSColor.windowBackgroundColor);
             panel.level = NSFloatingWindowLevel;
             panel.hidesOnDeactivate = NO;
             panel.releasedWhenClosed = NO;

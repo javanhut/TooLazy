@@ -58,7 +58,8 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 		if value, ok := wire.Number(arguments["seconds"]); ok {
 			seconds = value
 		}
-		return desktop.Show(shapes, seconds)
+		add, _ := arguments["append"].(bool)
+		return desktop.draw(shapes, seconds, add)
 	default:
 		return tool.Result{}, notice.Errorf("Unknown tool %s", name)
 	}

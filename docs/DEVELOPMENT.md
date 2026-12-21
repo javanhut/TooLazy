@@ -16,6 +16,7 @@ Objective-C source is under `src/`. Run Go commands from the root.
 | `src/internal/control` | The socket on which the menu bar app sees and changes settings. `live.go` in `src/cmd/toolazy` carries them out. |
 | `src/internal/avatar` | The sloth on the screen. |
 | `src/internal/mcp` | The MCP server. |
+| `src/internal/version` | Which version this is, and checking for a newer one. |
 | `src/internal/permission` | Asking for macOS permissions. |
 | `src/internal/keyboard` | Names of keys and shortcuts, and the keyboard layout. |
 | `src/internal/tool` | Definitions of the tools, and their results. |
@@ -50,6 +51,27 @@ Run from a terminal or an AI app, the installed app starts itself over first thi
 not to your terminal. Opened from Finder or Spotlight it doesn't, because macOS would
 then refuse its menu bar item. A plain build never does. Use that one to test what
 happens with a terminal's permissions.
+
+## Versions
+
+`version.toml` is the only place with TooLazy's version. It's built into the program
+(`version.go`), and the scripts that build apps put it in their `Info.plist`.
+
+- **Patch:** GitHub Actions raises it after each push to `main` that passes the checks.
+- **Minor or major:** push a tag on `main` that's higher than the version now.
+
+```sh
+ivaldi sync                       # first: Actions has committed to main since
+ivaldi tag create v0.2.0
+ivaldi upload --tags
+```
+
+Either way Actions commits the new `version.toml` to `main`, so sync before you upload
+again, and don't use `--force`, which would undo it. The commit comes after the tag, so
+build a new version from `main`, not from its tag.
+
+Installed copies read that file from `main`. Moving it or changing its form would stop
+them from hearing about updates.
 
 ## Test
 

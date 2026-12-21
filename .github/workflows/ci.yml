@@ -3,7 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   format:
@@ -23,7 +27,7 @@ jobs:
           fi
 
   test:
-    runs-on: macos-13
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -33,3 +37,45 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+
+  # Raises the version in version.toml: the patch for a push to main, or to what a tag
+  # such as v0.2.0 says. Installed copies then offer it. The push below doesn't start
+  # this workflow again, because it's made with the workflow's own token.
+  version:
+    needs: [format, test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Raise the version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          raise=patch
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            raise=$GITHUB_REF_NAME
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::$raise isn't on main. Push main first, and tag that."
+              exit 1
+            fi
+          fi
+          # Something else may be pushed at the same moment, so try a few times.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            if [ "$raise" = patch ] && [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+              echo "main has moved on since. What was pushed after this raises the version."
+              exit 0
+            fi
+            version=$(sh scripts/version.sh "$raise")
+            git commit --all --message "chore: version $version"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          exit 1

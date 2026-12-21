@@ -22,6 +22,9 @@ contents="$stage/$name/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 (cd menubar && go build -o "../$contents/MacOS/menubar" .)
 cp menubar/Info.plist "$contents/Info.plist"
+version=$(sh scripts/version.sh)
+plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$contents/Info.plist"
 cp src/internal/mac/AppIcon.icns "$contents/Resources/" # TooLazy's own logo, for the menu bar too
 codesign --force --timestamp=none --sign "$identity" "$stage/$name"
 codesign --verify --strict "$stage/$name"

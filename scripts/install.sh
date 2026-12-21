@@ -23,6 +23,9 @@ contents="$build/TooLazy.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 go build -o "$contents/MacOS/toolazy" ./src/cmd/toolazy
 cp src/internal/mac/Info.plist "$contents/Info.plist"
+version=$(sh scripts/version.sh)
+plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$contents/Info.plist"
 cp src/internal/mac/AppIcon.icns "$contents/Resources/"
 
 codesign --force --timestamp=none --sign "$identity" "$build/TooLazy.app"
@@ -50,7 +53,7 @@ ln -sf "$app/Contents/MacOS/toolazy" "$bin/toolazy"
 touch "$app"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" || true
 
-echo "Installed $app, and the command $bin/toolazy. Open it like any other app."
+echo "Installed TooLazy $version as $app, and the command $bin/toolazy. Open it like any other app."
 if [ "$before" != "$after" ]; then
     # macOS takes this for another app. Its old permissions would still look on in
     # System Settings without working, so clear them. These are only TooLazy's own.

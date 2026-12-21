@@ -211,11 +211,13 @@ void tl_overlay_active(int active);
 // Moves the drawing to a display, given its area in global points.
 void tl_overlay_place(double x, double y, double w, double h);
 // kind: 0 circle (x,y,w,h), 1 arrow (x,y), 2 text (x,y), 3 box (x,y,w,h),
-// 4 line (from x,y to x+w,y+h).
+// 4 line or 5 connector (from x,y to x+w,y+h).
 typedef struct {
     int kind;
     double x, y, w, h;
     const char *label;
+    const char *color, *fill, *background, *font;
+    double font_size, stroke_width;
 } tl_mark;
 // Replaces the drawing.
 void tl_overlay_show(const tl_mark *marks, int count);
@@ -240,7 +242,7 @@ void tl_approve_cancel(void);
 // MARK: Status menu
 
 enum { TL_COMMAND_NONE, TL_COMMAND_PAUSE, TL_COMMAND_RESUME, TL_COMMAND_STOP, TL_COMMAND_ADD, TL_COMMAND_CLEAR,
-       TL_COMMAND_MICROPHONE, TL_COMMAND_SAY, TL_COMMAND_MODEL };
+       TL_COMMAND_MICROPHONE, TL_COMMAND_SAY, TL_COMMAND_MODEL, TL_COMMAND_NEWS, TL_COMMAND_CHECKING };
 
 // Puts TooLazy in the menu bar. can_queue adds the task queue to the menu,
 // and can_switch the choice of another model.
@@ -248,6 +250,9 @@ void tl_status_init(int can_queue, int can_switch);
 // symbol is the menu bar's text; state and task are the first lines of the menu.
 void tl_status_set(const char *symbol, const char *state, const char *task, int paused, const char *const *queue,
                    int count);
+// Offers a newer version in the menu, unless it's "", and says whether TooLazy checks
+// for them. Until the first call the menu has nothing about versions.
+void tl_status_version(const char *latest, int checking);
 // The oldest choice the person made in the menu that hasn't been returned yet.
 // text receives the task for TL_COMMAND_ADD.
 int tl_status_poll(char *text, int capacity);

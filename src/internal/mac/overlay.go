@@ -30,7 +30,14 @@ const (
 	Text
 	Box
 	Line
+	Connector
 )
+
+// Style holds optional drawing overrides. Zero values preserve the guide style.
+type Style struct {
+	Color, Fill, Background, Font string
+	FontSize, StrokeWidth         float64
+}
 
 // Mark is one shape. Only circles and boxes use the size of their area. A line
 // goes from its corner to the opposite one, so its size can be negative.
@@ -38,10 +45,18 @@ type Mark struct {
 	Kind  MarkKind
 	Area  Rect
 	Label string
+	Style Style
 }
 
 // SetActive shows or hides the "AI in control" badge.
 func SetActive(active bool) { C.tl_overlay_active(flag(active)) }
+
+func optionalString(value string) *C.char {
+	if value == "" {
+		return nil
+	}
+	return C.CString(value)
+}
 
 // rawMarks converts marks for a call into C. It is never empty, so there's always
 // a first item to point at. free releases the labels.
@@ -49,13 +64,20 @@ func rawMarks(marks []Mark) (raw []C.tl_mark, free func()) {
 	raw = make([]C.tl_mark, len(marks)+1)
 	for index, mark := range marks {
 		raw[index] = C.tl_mark{
-			kind: C.int(mark.Kind), label: C.CString(mark.Label),
+			kind: C.int(mark.Kind), label: optionalString(mark.Label),
+			color: optionalString(mark.Style.Color), fill: optionalString(mark.Style.Fill),
+			background: optionalString(mark.Style.Background), font: optionalString(mark.Style.Font),
+			font_size: C.double(mark.Style.FontSize), stroke_width: C.double(mark.Style.StrokeWidth),
 			x: C.double(mark.Area.X), y: C.double(mark.Area.Y), w: C.double(mark.Area.W), h: C.double(mark.Area.H),
 		}
 	}
 	return raw, func() {
 		for _, mark := range raw {
 			C.free(unsafe.Pointer(mark.label))
+			C.free(unsafe.Pointer(mark.color))
+			C.free(unsafe.Pointer(mark.fill))
+			C.free(unsafe.Pointer(mark.background))
+			C.free(unsafe.Pointer(mark.font))
 		}
 	}
 }

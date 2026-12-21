@@ -37,6 +37,7 @@ type risk struct {
 
 var safe = risk{}
 var terminalRun = risk{risky, "This key runs a command in a terminal"}
+var chatNewline = risk{risky, "Shift-Return may send a message in this app"}
 var webReturn = risk{unclear, "Return may send or submit something on this page"}
 var unknownFocus = risk{unclear, "The app doesn't say what Return would do here"}
 var unnamedControl = risk{unclear, "The control has no label, so there's no telling what it does"}
@@ -50,14 +51,24 @@ const (
 
 // Only opt in explicitly recognized actions. New risks still ask by default.
 func (r risk) automatic(mode string, at place) bool {
-	if at.inDialog || at.app.Bundle == "" || assessPlace(at) != safe || containsAny(strings.ToLower(at.app.Bundle), settingsApps) {
+	if assessPlace(at) != safe || containsAny(strings.ToLower(at.app.Bundle), settingsApps) {
 		return false
 	}
-	switch r {
-	case unnamedControl, webReturn, terminalRun:
-		return mode == Balanced || mode == Autonomous
-	case unknownFocus, opaqueSpot:
-		return mode == Autonomous
+	switch mode {
+	case Balanced:
+		return !at.inDialog && at.app.Bundle != "" && (r == unnamedControl || r == webReturn || r == terminalRun)
+	case Autonomous:
+		// Some apps expose a process and name but no bundle identifier.
+		if at.app.Bundle == "" && (at.app.PID <= 0 || at.app.Name == "") {
+			return false
+		}
+		if at.inDialog && riskWord(at.dialog) != "" {
+			return false
+		}
+		switch r {
+		case unnamedControl, webReturn, terminalRun, unknownFocus, opaqueSpot, chatNewline:
+			return true
+		}
 	}
 	return false
 }
@@ -286,8 +297,6 @@ func assessKey(at place, chord keyboard.Chord, on focus) risk {
 	switch {
 	case command:
 		return risk{risky, "Command-Return usually sends or submits"}
-	case containsAny(app, chatApps):
-		return risk{risky, "Return sends a message in this app"}
 	case on.Info.Secure:
 		return risk{risky, "Return may submit a password"}
 	case on.Default.Found && on.Info.Role != "AXTextArea": // where Return only starts a new line
@@ -298,6 +307,12 @@ func assessKey(at place, chord keyboard.Chord, on focus) risk {
 		if pressed.danger == unclear {
 			found = pressed
 		}
+	}
+	if containsAny(app, chatApps) {
+		if chord.Modifiers == keyboard.Shift {
+			return chatNewline
+		}
+		return risk{risky, "Return sends a message in this app"}
 	}
 	if containsAny(app, shellApps) {
 		return terminalRun

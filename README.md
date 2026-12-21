@@ -44,6 +44,19 @@ To give Accessibility or Screen Recording, drag TooLazy's icon into the list: To
 | Screen Recording | Once the AI asks for a picture, or wants to click at a position instead of on something in the list. It works from the list until then, and goes on without waiting. It takes effect the next time you run toolazy. |
 | Microphone | The first time you turn the microphone on. |
 
+### Updates
+
+Once a day, TooLazy looks at the version number in [`version.toml`](version.toml) on GitHub. If there's a newer one, its menu says **Version 0.2.0 Is Available…**, which opens the list of changes. That's all it does: it never downloads or runs a new version by itself, and it sends nothing about you or your Mac. To turn it off, choose **Check for Updates Daily** in the same menu.
+
+To update, look at the changes, get them, and install again:
+
+```sh
+ivaldi sync          # or: git pull
+imlazy install       # and imlazy menubar-install, if you use the menu bar app
+```
+
+`toolazy version` prints the version you have.
+
 ## Use it
 
 There are two ways: give TooLazy to an AI app you already use, or have TooLazy run a model you choose. The tools and the approvals are the same.
@@ -146,7 +159,24 @@ It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, 
 
 ### Drawing
 
-Ask it to point something out or to draw: "circle the Send button", "draw a smiley face on my screen". It has circles, boxes, arrows, lines, text and notes. Drawings go away by themselves, or when you say "clear the drawings".
+Ask TooLazy to sketch over the current display. You can click through the drawing to keep working in the app underneath. Try these requests in order.
+
+1. “Sketch a three-step checkout flow with navy boxes, white 24-point labels and teal arrows. Keep it up for ten minutes.”
+2. “Add a curved line from payment back to the cart and label it Edit order in orange.”
+3. “Clear the drawings.”
+
+Drawings last 10 seconds by default and up to 10 minutes. A movable note stays until you close or replace it. These styles apply to drawings and notes. The sloth’s reply banner keeps its usual appearance.
+
+The `show` tool draws shapes in order. Set `append` to true to add to the current sketch. An empty `shapes` array clears everything. Adding new notes replaces existing notes.
+
+| Shape property | Effect |
+| --- | --- |
+| `at`, `to` | Use [x,y] from the top left. For text, `at` positions the top left. For boxes these are opposite corners, and for arrows they are the tail and tip. |
+| `points` | Join 2–500 coordinate pairs into a line or freehand stroke. |
+| `size` | Diameter of a circle centered at `at`. |
+| `font`, `font_size` | Use `system`, `serif`, `mono` or an installed font name at 6–200 macOS points. Unavailable fonts fall back to the system font. |
+| `color`, `fill`, `background` | Use #RRGGBB for text and strokes, shape interiors and text backgrounds respectively. Text backgrounds also accept `transparent`. |
+| `stroke_width` | Set the thickness of lines, arrows and outlines from 0.5 to 64 macOS points. |
 
 ## How it stays quick
 
@@ -175,9 +205,9 @@ Most models can't take live video, so the engine does the watching:
 | --- | --- |
 | Strict | Routine actions with a known target. Terminal commands and unclear actions ask first. |
 | Balanced (default) | Also allows unlabeled controls, Return in a known web field and terminal commands. |
-| Autonomous | Also allows Return when focus is unknown and clicks in apps that describe little of their interface. |
+| Autonomous | Also allows Enter with unknown focus, Shift-Enter in chat, and clicks in apps with limited accessibility information. Routine typing, terminal commands, Enter and button presses continue through ordinary dialogs. |
 
-**Balanced and Autonomous can run destructive terminal commands and submit web forms without asking.** This includes commands submitted by typing a newline or using a terminal shortcut. Choose Strict to review commands first. All modes still check recognized risky buttons, password entry, and macOS permission prompts. Dialogs and suspicious screen instructions disable automatic approval of ambiguous steps and terminal commands. You can allow unclear steps for one app until you switch modes or quit.
+**Balanced and Autonomous can run destructive terminal commands and submit web forms without asking.** This includes commands submitted by typing a newline or using a terminal shortcut. Choose Strict to review commands first. All modes still check recognized risky buttons, password entry, and macOS permission prompts. Balanced pauses for ambiguous steps and terminal commands in any dialog. Autonomous pauses for these steps when the dialog mentions a risky action. Suspicious on-screen instructions suspend automatic approval of these steps in both modes. You can allow unclear steps for one app until you switch modes or quit.
 
 These are rules of thumb, not a sandbox. They can't know that a harmless-looking button does harm. Use `--app` for anything you don't fully trust, and keep secrets off the screen. Text on the screen is marked as untrusted for the AI, and it's warned about text that poses as instructions, but a model can still be fooled.
 

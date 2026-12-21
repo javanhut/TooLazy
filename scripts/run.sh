@@ -17,6 +17,9 @@ cp src/internal/mac/Info.plist "$plist"
 cp src/internal/mac/AppIcon.icns "$next/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string toolazy.dev "$plist"
 plutil -replace CFBundleName -string "TooLazy Dev" "$plist"
+version=$(sh scripts/version.sh)
+plutil -replace CFBundleShortVersionString -string "$version" "$plist"
+plutil -replace CFBundleVersion -string "$version" "$plist"
 
 if [ -f "$app/$bin" ] && cmp -s "$plist" "$app/Contents/Info.plist" &&
     [ "$(go tool buildid "$app/$bin")" = "$(go tool buildid "$next/$bin")" ] &&

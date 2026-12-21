@@ -8,6 +8,9 @@
 
 static NSStatusItem *gItem = nil;
 static BOOL gCanQueue = NO, gCanSwitch = NO;
+// These stay while the rest of the menu is made anew. They're hidden until there's
+// something to say.
+static NSMenuItem *gLatest = nil, *gChecking = nil;
 // What the person chose and Go hasn't collected yet: @[command, text].
 static NSMutableArray<NSArray *> *gCommands = nil;
 
@@ -68,10 +71,16 @@ static void add_line(NSMenu *menu, NSString *text) {
     [menu addItemWithTitle:text action:nil keyEquivalent:@""].enabled = NO;
 }
 
-static void add_choice(NSMenu *menu, NSString *title, int command) {
+static NSMenuItem *add_choice(NSMenu *menu, NSString *title, int command) {
     NSMenuItem *item = [menu addItemWithTitle:title action:@selector(choose:) keyEquivalent:@""];
     item.target = gTarget;
     item.tag = command;
+    return item;
+}
+
+static void add_version(NSMenu *menu) {
+    [menu addItem:gLatest];
+    [menu addItem:gChecking];
 }
 
 void tl_status_init(int can_queue, int can_switch) {
@@ -84,6 +93,9 @@ void tl_status_init(int can_queue, int can_switch) {
         gItem = [[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength] retain];
         gItem.menu = [[[NSMenu alloc] init] autorelease];
         gItem.menu.autoenablesItems = NO;
+        gLatest = [add_choice(gItem.menu, @"", TL_COMMAND_NEWS) retain];
+        gChecking = [add_choice(gItem.menu, @"Check for Updates Daily", TL_COMMAND_CHECKING) retain];
+        gLatest.hidden = gChecking.hidden = YES;
     });
 }
 
@@ -102,7 +114,10 @@ void tl_status_set(const char *symbol, const char *state, const char *task, int 
         add_choice(menu, @"Stop", TL_COMMAND_STOP);
         NSString *widget = tl_widget_visible() ? @"Hide Widget" : @"Show Widget";
         [menu addItemWithTitle:widget action:@selector(toggleWidget:) keyEquivalent:@""].target = gTarget;
-        if (!gCanQueue) return;
+        if (!gCanQueue) {
+            add_version(menu);
+            return;
+        }
         [menu addItem:NSMenuItem.separatorItem];
         for (int index = 0; index < count; index++) {
             add_line(menu, [NSString stringWithFormat:@"%d. %@", index + 1, text_of(queue[index])]);
@@ -111,7 +126,19 @@ void tl_status_set(const char *symbol, const char *state, const char *task, int 
         if (count > 0) add_choice(menu, @"Clear Waiting Tasks", TL_COMMAND_CLEAR);
         [menu addItem:NSMenuItem.separatorItem];
         if (gCanSwitch) add_choice(menu, @"Switch Model…", TL_COMMAND_MODEL);
+        add_version(menu);
         [menu addItemWithTitle:@"Quit TooLazy" action:@selector(quit:) keyEquivalent:@""].target = gTarget;
+    });
+}
+
+void tl_status_version(const char *latest, int checking) {
+    tl_on_main(^{
+        if (gItem == nil) return;
+        NSString *version = text_of(latest);
+        gLatest.title = [NSString stringWithFormat:@"Version %@ Is Available…", version];
+        gLatest.hidden = version.length == 0;
+        gChecking.state = checking ? NSControlStateValueOn : NSControlStateValueOff;
+        gChecking.hidden = NO;
     });
 }
 

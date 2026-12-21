@@ -260,6 +260,10 @@ func reacts(step Step) bool {
 
 // Show draws on the screen without touching anything.
 func (d *Desktop) Show(shapes []any, seconds float64) (tool.Result, error) {
+	return d.draw(shapes, seconds, false)
+}
+
+func (d *Desktop) draw(shapes []any, seconds float64, add bool) (tool.Result, error) {
 	if err := d.prepare(); err != nil {
 		return tool.Result{}, err
 	}
@@ -278,10 +282,17 @@ func (d *Desktop) Show(shapes []any, seconds float64) (tool.Result, error) {
 		if !ok {
 			return abandon(notice.Errorf("shapes must be an array of objects"))
 		}
+		style, err := drawingStyle(shape)
+		if err != nil {
+			return abandon(err)
+		}
 		if shape["shape"] == "line" {
 			line, err := d.line(shape)
 			if err != nil {
 				return abandon(err)
+			}
+			for i := range line {
+				line[i].mark.Style = style
 			}
 			pins = append(pins, line...)
 			continue
@@ -290,14 +301,18 @@ func (d *Desktop) Show(shapes []any, seconds float64) (tool.Result, error) {
 		if err != nil {
 			return abandon(err)
 		}
+		pin.mark.Style = style
 		if shape["shape"] == "note" {
 			notes = append(notes, pin.mark)
 		} else {
 			pins = append(pins, pin)
 		}
 	}
-	d.marks.put(pins, time.Now().Add(time.Duration(min(max(seconds, 10), 600)*float64(time.Second))))
-	d.host.ShowNotes(notes)
+	add = add && len(shapes) > 0
+	d.marks.update(pins, time.Now().Add(time.Duration(min(max(seconds, 10), 600)*float64(time.Second))), add)
+	if !add || len(notes) > 0 {
+		d.host.ShowNotes(notes)
+	}
 	if len(shapes) == 0 {
 		return tool.Result{Text: "Cleared."}, nil
 	}
@@ -356,7 +371,7 @@ func (d *Desktop) mark(shape map[string]any) (pinned, error) {
 	if err != nil {
 		return pinned{}, err
 	}
-	if kind := shape["shape"]; at.element == nil && d.last.app.PID == 0 && (kind == "arrow" || kind == "circle" && shape["size"] == nil) {
+	if kind := shape["shape"]; at.element == nil && d.last.app.PID == 0 && (kind == "arrow" && shape["to"] == nil || kind == "circle" && shape["size"] == nil) {
 		// It points at something, so a position would be a guess.
 		return pinned{}, notice.Errorf("You haven't looked at the screen yet. Call see, then give the id of what you mean.")
 	}
@@ -392,6 +407,18 @@ func (d *Desktop) mark(shape map[string]any) (pinned, error) {
 		}
 	case "arrow":
 		pin.mark.Kind = mac.Arrow
+		if shape["to"] != nil {
+			x, y, ok := parsePair(shape["to"])
+			if !ok || at.element != nil {
+				return pinned{}, notice.Errorf("A connector needs at and to as [x,y] pairs.")
+			}
+			end := d.within(x, y)
+			if end == at.point {
+				return pinned{}, notice.Errorf("An arrow needs two distinct points.")
+			}
+			pin.mark.Kind = mac.Connector
+			pin.mark.Area.W, pin.mark.Area.H = end.X-at.point.X, end.Y-at.point.Y
+		}
 	case "text":
 		pin.mark.Kind = mac.Text
 	case "note":

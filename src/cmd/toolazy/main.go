@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
 	"slices"
@@ -31,6 +32,7 @@ import (
 	"toolazy/src/internal/provider"
 	"toolazy/src/internal/session"
 	"toolazy/src/internal/tool"
+	"toolazy/src/internal/version"
 	"toolazy/src/internal/voice"
 )
 
@@ -41,6 +43,7 @@ const usage = `toolazy: let any AI use this Mac.
   toolazy run [--model M] [TASK] Choose a model and run a task (no TASK: chat)
   toolazy see                    Print what an AI would see right now
   toolazy displays               List the displays, for --display
+  toolazy version                Print which version this is
 
 Options
   --app NAME         Only see and use this app. Repeat for several.
@@ -170,7 +173,7 @@ func parseCommand(arguments []string) (command, error) {
 	}
 
 	switch parsed.name {
-	case "doctor", "mcp", "see", "displays", "help", "--help", "-h", "run":
+	case "doctor", "mcp", "see", "displays", "help", "--help", "-h", "version", "run":
 	default:
 		return parsed, notice.Errorf("Unknown command %s\n\n%s", parsed.name, usage)
 	}
@@ -205,6 +208,9 @@ func main() {
 	switch parsed.name {
 	case "help", "--help", "-h":
 		fmt.Println(usage)
+		return
+	case "version":
+		fmt.Println(version.Current)
 		return
 	case "doctor":
 		// Asking shows a window, which needs the application loop below.
@@ -390,12 +396,42 @@ func serve(parsed command) int {
 	return 0
 }
 
+// checkVersions has the menu say when there's a newer TooLazy, and returns what to do
+// with the person's choices about that. It only tells them: installing is up to them.
+func checkVersions() (choose func(mac.Command)) {
+	folder, err := supportFolder()
+	if err != nil {
+		notice.Logf("Can't check for updates: %v.", err)
+		return func(mac.Command) {}
+	}
+	var said version.Version
+	checker := version.NewChecker(folder, func(latest version.Version, on bool) {
+		text := ""
+		if latest != (version.Version{}) {
+			text = latest.String()
+			if latest != said {
+				notice.Logf("TooLazy %s is available, and this is %s. What's new: %s", latest, version.Current, version.Page)
+			}
+			said = latest
+		}
+		mac.ShowVersion(text, on)
+	})
+	go checker.Run()
+	return func(chosen mac.Command) {
+		if chosen == mac.CheckingCommand {
+			checker.Toggle()
+		} else if err := exec.Command("/usr/bin/open", version.Page).Run(); err != nil {
+			notice.Logf("Couldn't open %s: %v.", version.Page, err)
+		}
+	}
+}
+
 func serveMCP(parsed command) {
 	mac.ShowStatus(false, false)
 	control := session.New(mac.SetStatus)
 	control.Doing(session.Idle)
 	// There's no task of ours to end, so after a stop the next step has to ask.
-	go control.Obey(mac.StopUser, func() {}, func() {})
+	go control.Obey(mac.StopUser, func() {}, func() {}, checkVersions())
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
 	settings := newLive(controlled.MCP, parsed, brain{command: parsed}, control)
 	settings.halt = mac.StopUser
@@ -532,7 +568,7 @@ func runTasks(parsed command) error {
 			mac.Alert(fmt.Sprintf("Still using %s. %v", settings.settings().Model, err))
 		}
 	}
-	go control.Obey(func() {}, sloth.ToggleMicrophone, switchModel)
+	go control.Obey(func() {}, sloth.ToggleMicrophone, switchModel, checkVersions())
 	ready.Store(true)
 	if settings.wantsWidget() {
 		mac.ShowWidget(true, true)

@@ -33,9 +33,20 @@ type marker struct {
 
 // put replaces all marks. They go away at until.
 func (m *marker) put(pins []pinned, until time.Time) {
+	m.update(pins, until, false)
+}
+
+func (m *marker) update(pins []pinned, until time.Time, add bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.release()
+	if add && time.Now().Before(m.until) {
+		pins = append(m.pins, pins...)
+		if m.until.After(until) {
+			until = m.until
+		}
+	} else {
+		m.release()
+	}
 	m.pins, m.until = pins, until
 	m.step(time.Now())
 	if len(m.pins) > 0 && !m.follow {

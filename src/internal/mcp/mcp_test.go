@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"toolazy/src/internal/tool"
+	"toolazy/src/internal/version"
 )
 
 // MARK: MCP
@@ -18,9 +19,10 @@ func TestMCP(t *testing.T) {
 	for request, want := range map[string]string{
 		`{"id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`: `"protocolVersion":"2024-11-05"`,
 		`{"id":1,"method":"initialize","params":{"protocolVersion":"1999"}}`:       `"protocolVersion":"2025-11-25"`,
-		`{"id":1,"method":"ping"}`:                                 `"result":{}`,
-		`{"id":1,"method":"tools/list"}`:                           `"name":"show"`,
-		`{"id":"a","method":"tools/call","params":{"name":"see"}}`: `{"content":[{"text":"ran see","type":"text"},{"data":"AQID","mimeType":"image/jpeg","type":"image"}],"isError":false}`,
+		`{"id":1,"method":"initialize"}`:                                           `"version":"` + version.Current.String() + `"`,
+		`{"id":1,"method":"ping"}`:                                                 `"result":{}`,
+		`{"id":1,"method":"tools/list"}`:                                           `"name":"show"`,
+		`{"id":"a","method":"tools/call","params":{"name":"see"}}`:                 `{"content":[{"text":"ran see","type":"text"},{"data":"AQID","mimeType":"image/jpeg","type":"image"}],"isError":false}`,
 		`{nope`:                              `"code":-32700`,
 		`[]`:                                 `"code":-32700`,
 		`{"id":1,"method":"resources/list"}`: `"code":-32601`,

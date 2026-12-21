@@ -16,10 +16,10 @@ import (
 // What has to run on the main thread is done here, because tests run elsewhere
 // and nothing is serving the main thread while they do.
 var (
-	picture, offset *image.RGBA
-	drawn           *image.RGBA
-	widgets         = map[Mood]*image.RGBA{}
-	widgetLater     *image.RGBA
+	picture, offset, sketch *image.RGBA
+	drawn                   *image.RGBA
+	widgets                 = map[Mood]*image.RGBA{}
+	widgetLater             *image.RGBA
 )
 
 // Without this, Go may move TestMain to another thread, and drawing then waits
@@ -27,10 +27,17 @@ var (
 func init() { runtime.LockOSThread() }
 
 func TestMain(m *testing.M) {
-	marks := []Mark{{Circle, Rect{100, 100, 80, 40}, "Press here"}, {Arrow, Rect{X: 380, Y: 280}, ""}}
+	marks := []Mark{{Circle, Rect{100, 100, 80, 40}, "Press here", Style{}}, {Arrow, Rect{X: 380, Y: 280}, "", Style{}}}
 	picture = RenderOverlay(marks, true, 400, 300)
 	offset = RenderOverlay(nil, false, 400, 300)
-	drawn = RenderOverlay([]Mark{{Box, Rect{100, 100, 80, 40}, ""}, {Line, Rect{X: 300, Y: 200, W: -50, H: 50}, ""}}, false, 400, 300)
+	drawn = RenderOverlay([]Mark{{Box, Rect{100, 100, 80, 40}, "", Style{}}, {Line, Rect{X: 300, Y: 200, W: -50, H: 50}, "", Style{}}}, false, 400, 300)
+	sketch = RenderOverlay([]Mark{
+		{Box, Rect{30, 30, 140, 60}, "", Style{Color: "#205060", Fill: "#103040", StrokeWidth: 3}},
+		{Text, Rect{X: 48, Y: 42}, "Plan", Style{Color: "#FFFFFF", Background: "transparent", Font: "mono", FontSize: 28}},
+		{Connector, Rect{X: 200, Y: 60, W: 80}, "", Style{Color: "#109070", StrokeWidth: 6}},
+		{Circle, Rect{310, 30, 60, 60}, "", Style{Color: "#109070", Fill: "#109070"}},
+		{Text, Rect{X: 321, Y: 46}, "Go", Style{Color: "#FFFFFF", Background: "transparent", Font: "serif", FontSize: 24}},
+	}, false, 400, 120)
 	for mood := Asleep; mood <= Paused; mood++ {
 		widgets[mood] = RenderWidget(widgetIn(mood), 1.3, 480, 520)
 	}
@@ -178,5 +185,38 @@ func TestStoppingWithoutAWatchIsHarmless(t *testing.T) {
 	}
 	if UserIdle() < time.Minute {
 		t.Error("claims to have seen the person")
+	}
+}
+
+func TestStyledSketch(t *testing.T) {
+	if sketch == nil {
+		t.Fatal("no sketch")
+	}
+	for _, sample := range []struct{ x, y, r, g, b int }{{35, 35, 16, 48, 64}, {240, 62, 16, 144, 112}, {340, 34, 16, 144, 112}} {
+		c := sketch.RGBAAt(sample.x, sample.y)
+		if int(c.R) != sample.r || int(c.G) != sample.g || int(c.B) != sample.b || c.A != 255 {
+			t.Errorf("%+v got %v", sample, c)
+		}
+	}
+	white := 0
+	for y := 42; y < 80; y++ {
+		for x := 48; x < 150; x++ {
+			if sketch.RGBAAt(x, y).R > 220 {
+				white++
+			}
+		}
+	}
+	if white < 100 {
+		t.Errorf("expected large white text, got %d pixels", white)
+	}
+	if dir := os.Getenv("TOOLAZY_PICTURES"); dir != "" {
+		f, err := os.Create(filepath.Join(dir, "sketch.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, sketch); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

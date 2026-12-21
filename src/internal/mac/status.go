@@ -22,6 +22,10 @@ const (
 	SayCommand Command = C.TL_COMMAND_SAY
 	// ModelCommand asks for another model.
 	ModelCommand Command = C.TL_COMMAND_MODEL
+	// NewsCommand asks what's new in the latest version.
+	NewsCommand Command = C.TL_COMMAND_NEWS
+	// CheckingCommand turns checking for new versions on or off.
+	CheckingCommand Command = C.TL_COMMAND_CHECKING
 )
 
 // Status is what the menu bar item says.
@@ -49,6 +53,14 @@ func SetStatus(status Status) {
 		defer C.free(unsafe.Pointer(queue[index]))
 	}
 	C.tl_status_set(symbol, state, task, flag(status.Paused), &queue[0], C.int(len(status.Queue)))
+}
+
+// ShowVersion offers a newer version in the menu, unless it's "", and shows whether
+// TooLazy checks for them.
+func ShowVersion(latest string, checking bool) {
+	cLatest := C.CString(latest)
+	defer C.free(unsafe.Pointer(cLatest))
+	C.tl_status_version(cLatest, flag(checking))
 }
 
 // NextCommand takes the oldest choice not handled yet. The text is the task to add.

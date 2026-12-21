@@ -13,6 +13,7 @@ import (
 
 	"toolazy/src/internal/notice"
 	"toolazy/src/internal/tool"
+	"toolazy/src/internal/version"
 	"toolazy/src/internal/wire"
 )
 
@@ -192,14 +193,14 @@ func (s Server) answer(message map[string]any) map[string]any {
 
 	switch method {
 	case "initialize":
-		version, _ := params["protocolVersion"].(string)
-		if !slices.Contains(mcpVersions, version) {
-			version = mcpVersions[0]
+		protocol, _ := params["protocolVersion"].(string)
+		if !slices.Contains(mcpVersions, protocol) {
+			protocol = mcpVersions[0]
 		}
 		return mcpResult(id, map[string]any{
-			"protocolVersion": version,
+			"protocolVersion": protocol,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "toolazy", "version": "0.1.0"},
+			"serverInfo":      map[string]any{"name": "toolazy", "version": version.Current.String()},
 			"instructions":    tool.Instructions,
 		})
 	case "ping":
