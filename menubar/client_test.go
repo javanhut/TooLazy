@@ -65,6 +65,10 @@ func TestRunningAndAsking(t *testing.T) {
 	if *asked != `{"set":{"apps":[]}}` {
 		t.Errorf("asked %s", *asked)
 	}
+	none := "" // which must not be left out
+	if ask(path, request{Key: &none}, quick); *asked != `{"key":""}` {
+		t.Errorf("asked %s", *asked)
+	}
 	if _, err := ask(filepath.Join(folder, "5.sock"), request{}, quick); err == nil {
 		t.Error("nobody answered")
 	}

@@ -22,23 +22,40 @@ static NSModalResponse run(NSAlert *alert) {
     return answer;
 }
 
+// Asks with a field to fill in, and returns what's in it.
+static char *ask_with(NSAlert *alert, NSTextField *field, const char *button) {
+    field.accessibilityLabel = alert.messageText;
+    alert.accessoryView = field;
+    [alert addButtonWithTitle:text_of(button)];
+    [alert addButtonWithTitle:@"Cancel"];
+    alert.window.initialFirstResponder = field;
+    if (run(alert) != NSAlertFirstButtonReturn) return NULL;
+    NSString *text =
+        [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return text.length > 0 ? strdup(text.UTF8String) : NULL;
+}
+
 char *tl_ask(const char *title, const char *detail, const char *suggestions, const char *first, const char *button) {
     __block char *answer = NULL;
     dispatch_sync(dispatch_get_main_queue(), ^{
         @autoreleasepool {
-            NSAlert *alert = new_alert(title, detail);
             NSComboBox *box = [[[NSComboBox alloc] initWithFrame:NSMakeRect(0, 0, 340, 26)] autorelease];
             if (*suggestions) [box addItemsWithObjectValues:[text_of(suggestions) componentsSeparatedByString:@"\n"]];
             box.stringValue = text_of(first);
-            box.accessibilityLabel = alert.messageText;
-            alert.accessoryView = box;
-            [alert addButtonWithTitle:text_of(button)];
-            [alert addButtonWithTitle:@"Cancel"];
-            alert.window.initialFirstResponder = box;
-            if (run(alert) != NSAlertFirstButtonReturn) return;
-            NSString *text = [box.stringValue
-                stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            if (text.length > 0) answer = strdup(text.UTF8String);
+            answer = ask_with(new_alert(title, detail), box, button);
+        }
+    });
+    return answer;
+}
+
+char *tl_ask_secret(const char *title, const char *detail, const char *button) {
+    __block char *answer = NULL;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        @autoreleasepool {
+            NSSecureTextField *field =
+                [[[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)] autorelease];
+            answer = ask_with(new_alert(title, detail), field, button);
+            field.stringValue = @"";
         }
     });
     return answer;

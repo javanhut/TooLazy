@@ -46,6 +46,9 @@ type live struct {
 	suggest func(model string)
 	// remember keeps the settings for the next time. It may be nil.
 	remember func(control.Settings) error
+	// key is the saved key for Claude, or nil if there's no use for one.
+	key    *claudeKey
+	tokens func(string) tokenItem
 
 	// changing is held during a change, which may have to ask a model server.
 	changing sync.Mutex
@@ -304,12 +307,21 @@ func (l *live) tune() {
 // State is for the menu bar app.
 func (l *live) State() control.State {
 	doing, working, paused := l.session.Now()
+	var key control.KeySource
+	if l.key != nil {
+		key = l.key.source()
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := control.State{
 		PID: os.Getpid(), Mode: l.mode, Opened: l.asked.opened, Activity: string(doing), Paused: paused,
 		Waiting: l.fresh && (working || doing == session.Acting || doing == session.Asking), Where: l.ready.where,
 		Settings: l.settingsLocked(), Sees: l.ready.options.Images, OnGrid: l.ready.options.Grid,
+		Key: key,
+	}
+	state.OpenAIToken = l.tokenSource(provider.OpenAIURL)
+	if state.Settings.Provider == provider.OpenAI {
+		state.ServerToken = l.tokenSource(state.Settings.BaseURL)
 	}
 	for index, display := range mac.Displays() {
 		state.Displays = append(state.Displays, describeDisplay(index+1, display))
@@ -339,6 +351,46 @@ func (l *live) Models(ctx context.Context, server control.Server) ([]string, err
 		return nil, notice.Errorf("There's no model server to ask.")
 	}
 	return provider.Models(ctx, server.Provider, server.BaseURL, server.Local)
+}
+
+// SaveKey keeps a key for Claude, or removes it if it's "". If Claude is in use, it
+// goes on with the new key, in a fresh conversation.
+func (l *live) SaveKey(ctx context.Context, key string) error {
+	l.changing.Lock()
+	defer l.changing.Unlock()
+	if l.key == nil {
+		return notice.Errorf("This TooLazy doesn't use a key for Claude.")
+	}
+	if l.key.source() == control.EnvironmentKey {
+		return notice.Errorf("This TooLazy was started with a key in its environment, and uses that one.")
+	}
+	l.mu.Lock()
+	ready := l.ready
+	l.mu.Unlock()
+	using := ready.provider == provider.Claude && provider.IsAnthropic(ready.baseURL)
+	if key = strings.TrimSpace(key); key == "" {
+		if using {
+			return notice.Errorf("Claude is in use. Switch to another server first, and then remove its key.")
+		}
+		return l.key.save("")
+	}
+	if err := l.key.check(ctx, key); err != nil {
+		return err
+	}
+	if err := l.key.save(key); err != nil {
+		return notice.Errorf("Couldn't save the key in your keychain: %v", err)
+	}
+	if !using {
+		return nil
+	}
+	chat, err := provider.New(ready.provider, ready.baseURL, ready.model, ready.effort, l.requests)
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.ready.chat, l.fresh = chat, true
+	l.mu.Unlock()
+	return nil
 }
 
 // listen lets the menu bar app in. TooLazy works just as well without it.

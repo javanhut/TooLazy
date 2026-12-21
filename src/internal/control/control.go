@@ -56,11 +56,13 @@ const (
 
 // State is what a TooLazy is doing, and its settings.
 type State struct {
-	PID      int    `json:"pid"`
-	Mode     Mode   `json:"mode"`
-	Opened   bool   `json:"opened"` // as an app, so changes are remembered
-	Activity string `json:"activity"`
-	Paused   bool   `json:"paused"`
+	OpenAIToken KeySource `json:"openai_token,omitempty"`
+	ServerToken KeySource `json:"server_token,omitempty"`
+	PID         int       `json:"pid"`
+	Mode        Mode      `json:"mode"`
+	Opened      bool      `json:"opened"` // as an app, so changes are remembered
+	Activity    string    `json:"activity"`
+	Paused      bool      `json:"paused"`
 	// Waiting is whether changes wait for the current task to end.
 	Waiting bool `json:"waiting"`
 	// Where says where the model runs, for the person to read.
@@ -70,7 +72,19 @@ type State struct {
 	Sees     bool     `json:"sees"`
 	OnGrid   bool     `json:"on_grid"`
 	Displays []string `json:"displays"`
+	// Key is where the key for Claude comes from, if this TooLazy can use one. The key
+	// itself is never told.
+	Key KeySource `json:"key,omitempty"`
 }
+
+// KeySource is where the key for Claude comes from.
+type KeySource string
+
+const (
+	NoKey          KeySource = "none"
+	SavedKey       KeySource = "saved"
+	EnvironmentKey KeySource = "environment" // which comes before a saved one
+)
 
 // Server is a model server to list the models of.
 type Server struct {
@@ -79,13 +93,22 @@ type Server struct {
 	Local    bool   `json:"local"`
 }
 
+// TokenChange is write-only. An explicit empty value removes a token.
+type TokenChange struct {
+	BaseURL string  `json:"base_url"`
+	Value   *string `json:"value"`
+}
+
 // Request asks for one of these things. An empty one only asks for the state.
 type Request struct {
+	Token *TokenChange `json:"token,omitempty"`
 	// Set holds the Settings to change, and leaves out the rest.
 	Set json.RawMessage `json:"set,omitempty"`
 	// Do is pause, resume or stop.
 	Do     string  `json:"do,omitempty"`
 	Models *Server `json:"models,omitempty"`
+	// Key is a key for Claude to save. "" removes the one that's saved.
+	Key *string `json:"key,omitempty"`
 }
 
 // Response has the state after the request, also if that failed.
@@ -101,6 +124,8 @@ type Owner interface {
 	Set(change json.RawMessage) error
 	Do(action string) error
 	Models(ctx context.Context, server Server) ([]string, error)
+	SaveKey(ctx context.Context, key string) error
+	SaveToken(base, value string) error
 }
 
 // Merge returns settings with a change applied to them.
@@ -187,6 +212,14 @@ func answer(line []byte, owner Owner) (response Response) {
 		err = owner.Do(request.Do)
 	case request.Models != nil:
 		response.Models, err = owner.Models(context.Background(), *request.Models)
+	case request.Token != nil:
+		if request.Token.Value == nil {
+			response.Error = "Missing token value."
+		} else {
+			err = owner.SaveToken(request.Token.BaseURL, *request.Token.Value)
+		}
+	case request.Key != nil:
+		err = owner.SaveKey(context.Background(), *request.Key)
 	}
 	if err != nil {
 		response.Error = err.Error()

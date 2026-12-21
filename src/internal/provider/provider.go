@@ -24,18 +24,54 @@ import (
 
 const OllamaURL = "http://localhost:11434/v1"
 
+const OpenAIURL = "https://api.openai.com/v1"
+
+// SavedToken reads only the credential for this OpenAI-compatible endpoint.
+var SavedToken = func(address string) (string, error) { return "", nil }
+
+func TokenAddress(base string) string {
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(base))) {
+		return ""
+	}
+	return strings.TrimSuffix(base, "/")
+}
+
+// SavedKey returns the key for Anthropic that the person saved, or "" if there's none.
+var SavedKey = func() (string, error) { return "", nil }
+
+// KeyInEnvironment is whether TooLazy was started with a key or sign-in for Claude.
+// That comes before a saved key.
+func KeyInEnvironment() bool {
+	return os.Getenv("TOOLAZY_API_KEY") != "" || os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != ""
+}
+
 // New starts a conversation with the model that was chosen. There's no other
 // to fall back on: what the screen shows only ever goes where the person said.
 func New(kind, baseURL, model, effort string, requests *int) (Provider, error) {
 	key := os.Getenv("TOOLAZY_API_KEY")
 	if kind != Claude {
+		if address := TokenAddress(baseURL); kind == OpenAI && key == "" && address != "" {
+			var err error
+			if key, err = SavedToken(address); err != nil {
+				return nil, notice.Errorf("Could not read the server token from Keychain: %v", err)
+			}
+		}
 		return NewOpenAI(baseURL, model, key, effort, requests), nil
 	}
 	token := ""
 	if key == "" && IsAnthropic(baseURL) { // keys for Anthropic go nowhere else
 		key, token = os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("ANTHROPIC_AUTH_TOKEN")
 		if key == "" && token == "" {
-			return nil, notice.Errorf("Claude needs you to sign in. With Anthropic's command line tool: `ant auth login`, then\n" +
+			var err error
+			if key, err = SavedKey(); err != nil {
+				return nil, notice.Errorf("Couldn't read the Claude API key from your keychain: %v", err)
+			}
+		}
+		if key == "" && token == "" {
+			return nil, notice.Errorf("Claude needs you to sign in. Save an API key with \"Claude API Key\" in the TooLazy Menu Bar app.\n" +
+				"Or in a terminal, with Anthropic's command line tool: `ant auth login`, then\n" +
 				"  export ANTHROPIC_AUTH_TOKEN=$(ant auth print-credentials --access-token)\n" +
 				"Or set ANTHROPIC_API_KEY to an API key. Both are for a Claude Console account, which is separate from claude.ai.")
 		}
@@ -135,7 +171,13 @@ func (r remote) post(ctx context.Context, request map[string]any) (*http.Respons
 		response.Body.Close()
 		status := response.StatusCode
 		if attempt >= 3 || (status != http.StatusTooManyRequests && status < 500) {
-			return nil, notice.Errorf("The model server returned HTTP %d: %s", status, phrase.Clipped(string(data), 500))
+			detail := string(data)
+			for _, secret := range []string{strings.TrimPrefix(r.header.Get("Authorization"), "Bearer "), r.header.Get("X-Api-Key")} {
+				if secret != "" {
+					detail = strings.ReplaceAll(detail, secret, "[hidden]")
+				}
+			}
+			return nil, notice.Errorf("The model server returned HTTP %d: %s", status, phrase.Clipped(detail, 500))
 		}
 		select {
 		case <-time.After(r.backoff << attempt):

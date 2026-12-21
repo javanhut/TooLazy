@@ -46,6 +46,36 @@ func Models(ctx context.Context, kind, base string, local bool) ([]string, error
 	return models, nil
 }
 
+// CheckKey asks Anthropic whether a key works. That costs nothing. If Anthropic can't be
+// reached, the key gets the benefit of the doubt.
+func CheckKey(ctx context.Context, key string) error { return checkKey(ctx, ClaudeURL, key) }
+
+func checkKey(ctx context.Context, base, key string) error {
+	if strings.HasPrefix(key, "sk-ant-oat") {
+		return notice.Errorf("That's a sign-in token, which stops working after a while. Save an API key instead: you can make one at platform.claude.com, under API keys.")
+	}
+	if strings.ContainsFunc(key, func(symbol rune) bool { return symbol <= ' ' || symbol > '~' }) {
+		return notice.Errorf("That isn't an API key: it has spaces or unusual characters in it.")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	server := NewClaude(base, "", key, "", "", new(int)).server
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(server.url, "/messages")+"/models", nil)
+	if err != nil {
+		return err
+	}
+	request.Header = server.header
+	response, err := server.client.Do(request)
+	if err != nil {
+		return nil
+	}
+	response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized {
+		return notice.Errorf("Anthropic didn't accept this key, so it wasn't saved. Check that you copied all of it, and that it's still active.")
+	}
+	return nil
+}
+
 // unfit asks Ollama which of its models can't do the job: those for speech, those
 // that can't call tools and, with local, those that run on its own servers. It's
 // empty for other servers, and leaves out models Ollama doesn't describe.

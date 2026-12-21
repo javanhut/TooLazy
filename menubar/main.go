@@ -148,6 +148,9 @@ func (a *app) otherModel() {
 // one of its models.
 func (a *app) useServer(provider, address string) {
 	now := a.shown.now
+	if provider == "claude" && address == claude && now.Key == keyNone && !now.Settings.Local && !a.saveKey() {
+		return
+	}
 	got, err := ask(now.socket, request{Models: &server{provider, address, now.Settings.Local}}, slow)
 	if err != nil {
 		tell("TooLazy can't use this server", err.Error())
@@ -167,10 +170,37 @@ func (a *app) useServer(provider, address string) {
 }
 
 func (a *app) otherServer() {
-	address := askFor("Where is the model server?", "Its address, for a server with OpenAI's chat format. An API key goes in TOOLAZY_API_KEY when you start TooLazy.",
+	address := askFor("Where is the model server?", "Its address, for a server with OpenAI's chat format. Enter only the base URL. Save credentials separately under API Tokens.",
 		nil, "http://localhost:8080/v1", "Continue")
 	if address != "" {
 		a.useServer("openai", address)
+	}
+}
+
+func (a *app) enterKey() { a.saveKey() }
+
+// saveKey has the person enter a key for Claude, until TooLazy takes one. It's false
+// if they'd rather not.
+func (a *app) saveKey() bool {
+	detail := "Make one at platform.claude.com, under API keys. TooLazy keeps it in your keychain, and only sends it to Anthropic."
+	for {
+		key := askForSecret("What's your Claude API key?", detail, "Save")
+		if key == "" {
+			return false
+		}
+		_, err := ask(a.shown.now.socket, request{Key: &key}, slow)
+		if err == nil {
+			a.listed = listing{} // it may show other models
+			return true
+		}
+		detail = err.Error()
+	}
+}
+
+func (a *app) removeKey() {
+	if confirm("Remove the saved Claude API key?", "TooLazy then can't use Claude until you enter one again. The key itself stays valid.", "Remove") {
+		none := ""
+		a.send(request{Key: &none})
 	}
 }
 

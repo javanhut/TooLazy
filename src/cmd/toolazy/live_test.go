@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -176,6 +177,75 @@ func TestSteering(t *testing.T) {
 	}
 	if settings.Do("delete everything") == nil {
 		t.Error("made up an action")
+	}
+}
+
+type fakeKeychain struct{ value string }
+
+func (f *fakeKeychain) Exists() bool            { return f.value != "" }
+func (f *fakeKeychain) Read() (string, error)   { return f.value, nil }
+func (f *fakeKeychain) Save(value string) error { f.value = value; return nil }
+
+func TestSavingAKey(t *testing.T) {
+	for _, name := range []string{"TOOLAZY_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
+		t.Setenv(name, "")
+	}
+	settings, keychain := startLive(t, control.Run, "gemma"), &fakeKeychain{}
+	save := func(key string) error { return settings.SaveKey(context.Background(), key) }
+	if save("sk-1") == nil || settings.State().Key != "" {
+		t.Error("saved a key without a use for one")
+	}
+	settings.key = &claudeKey{keychain: keychain, check: func(_ context.Context, key string) error {
+		if key == "bad" {
+			return errors.New("not accepted")
+		}
+		return nil
+	}}
+	defer func(before func() (string, error)) { provider.SavedKey = before }(provider.SavedKey)
+	provider.SavedKey = settings.key.read
+
+	if err := save("bad"); err == nil || keychain.value != "" || settings.State().Key != control.NoKey {
+		t.Errorf("a bad key: %v, saved %q", err, keychain.value)
+	}
+	if err := save(" sk-1\n"); err != nil || keychain.value != "sk-1" || settings.State().Key != control.SavedKey {
+		t.Errorf("a good key: %v, saved %q", err, keychain.value)
+	}
+	if _, changed := settings.take(); changed {
+		t.Error("another server has nothing to do with it")
+	}
+
+	if err := set(settings, `{"provider":"claude","base_url":"https://api.anthropic.com","model":"claude-opus-5-5"}`); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := settings.take()
+	if save("") == nil || keychain.value != "sk-1" {
+		t.Error("removed the key in use")
+	}
+	if err := save("sk-2"); err != nil {
+		t.Fatal(err)
+	}
+	if now, changed := settings.take(); !changed || now.chat == before.chat || now.model != "claude-opus-5-5" {
+		t.Error("goes on with the old key")
+	}
+	folder := t.TempDir()
+	if err := remember(folder, settings.settings()); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := json.Marshal(settings.State())
+	file, _ := os.ReadFile(filepath.Join(folder, settingsFile))
+	if strings.Contains(string(state)+string(file), "sk-") {
+		t.Error("the key got out")
+	}
+
+	if err := set(settings, `{"provider":"openai","base_url":"`+models(t)+`","model":"gemma"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(""); err != nil || keychain.value != "" || settings.State().Key != control.NoKey {
+		t.Errorf("not removed: %v", err)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "other")
+	if save("sk-3") == nil || settings.State().Key != control.EnvironmentKey {
+		t.Error("saved a key that wouldn't be used")
 	}
 }
 

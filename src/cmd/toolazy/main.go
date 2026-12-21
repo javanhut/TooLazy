@@ -65,7 +65,8 @@ With run
   --speak            Also speak answers aloud with Phonon
   --metrics FILE     Add a line of JSON about speed and outcome per task
 
-` + "`run` sends the key in TOOLAZY_API_KEY, if set, to the model server."
+` + "`run` sends the key in TOOLAZY_API_KEY, if set, to the model server. For Claude,\n" +
+	"you can also save a key in your keychain, with the TooLazy Menu Bar app."
 
 // command is a parsed command line.
 type command struct {
@@ -431,6 +432,9 @@ func runTasks(parsed command) error {
 	if direct {
 		mode = controlled.Direct
 	}
+	key := &claudeKey{keychain: mac.Secret("Claude API key"), check: provider.CheckKey}
+	provider.SavedKey = key.read
+	provider.SavedToken = readToken
 	folder, err := supportFolder()
 	if parsed.opened && err == nil {
 		if parsed, err = remembered(folder, parsed); err != nil {
@@ -469,6 +473,10 @@ func runTasks(parsed command) error {
 	settings := newLive(mode, asked, *first, control)
 	settings.requests, settings.voice, settings.audio, settings.sloth = &requests, voice, audio, sloth
 	settings.suggest = mac.RememberModel
+	if !direct {
+		settings.key = key
+		settings.tokens = serverToken
+	}
 	var ready atomic.Bool
 	settings.startWidget = func() {
 		// Show the sloth during setup without queuing microphone clicks

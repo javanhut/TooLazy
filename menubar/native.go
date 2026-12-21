@@ -37,6 +37,14 @@ func askFor(title, detail string, suggestions []string, first, button string) st
 	return taken(C.tl_ask(text[0], text[1], text[2], text[3], text[4]))
 }
 
+// askForSecret has the person enter a text without showing it. It's "" if they'd
+// rather not.
+func askForSecret(title, detail, button string) string {
+	text, free := passed(title, detail, button)
+	defer free()
+	return taken(C.tl_ask_secret(text[0], text[1], text[2]))
+}
+
 func confirm(title, detail, button string) bool {
 	text, free := passed(title, detail, button)
 	defer free()

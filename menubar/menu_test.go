@@ -16,6 +16,8 @@ func (o *ordered) control(pid int)                    { o.last = fmt.Sprint("con
 func (o *ordered) otherModel()                        { o.last = "other model" }
 func (o *ordered) useServer(provider, address string) { o.last = "use " + provider + " " + address }
 func (o *ordered) otherServer()                       { o.last = "other server" }
+func (o *ordered) enterKey()                          { o.last = "enter key" }
+func (o *ordered) removeKey()                         { o.last = "remove key" }
 func (o *ordered) addApp()                            { o.last = "add app" }
 func (o *ordered) openTooLazy()                       { o.last = "open" }
 func (o *ordered) forget()                            { o.last = "forget" }
@@ -136,6 +138,36 @@ func TestModesShowWhatTheyHave(t *testing.T) {
 	}
 }
 
+func TestClaudeKey(t *testing.T) {
+	for source, want := range map[string]map[string]string{
+		keyNone:        {"Claude API Key…": "enter key"},
+		keySaved:       {"Claude API Key: Saved/Replace": "enter key", "Claude API Key: Saved/Remove": "remove key"},
+		keyEnvironment: {"Claude API Key: From the Environment": ""}, // nothing to choose
+	} {
+		now := example()
+		now.Key = source
+		person := &ordered{}
+		entries := menu(view{all: []state{now}, now: now}, person)
+		for path, does := range want {
+			one, ok := find(entries, strings.Split(path, "/")...)
+			if !ok || one.disabled != (does == "") {
+				t.Errorf("%s: %s: found %v, %+v", source, path, ok, one)
+				continue
+			}
+			if does != "" {
+				one.choose()
+			}
+			if person.last != does {
+				t.Errorf("%s: %s did %q", source, path, person.last)
+			}
+		}
+	}
+	// One that's too old to save a key doesn't say where its key comes from.
+	if _, ok := find(menu(view{now: example()}, &ordered{}), "Claude API Key"); ok {
+		t.Error("offers to save a key in a TooLazy that can't")
+	}
+}
+
 func TestPick(t *testing.T) {
 	all := []state{{PID: 1}, {PID: 2}}
 	for pid, want := range map[int]int{2: 2, 9: 1, 0: 1} {
@@ -145,5 +177,25 @@ func TestPick(t *testing.T) {
 	}
 	if got := pick(nil, 1); got.PID != 0 {
 		t.Errorf("made one up: %+v", got)
+	}
+}
+
+func (o *ordered) editToken(address string, remove bool) { o.last = fmt.Sprint(address, " ", remove) }
+
+func TestTokenMenu(t *testing.T) {
+	now := example()
+	now.OpenAIToken = keySaved
+	now.ServerToken = keyNone
+	o := &ordered{}
+	entries := menu(view{now: now}, o)
+	for title, want := range map[string]string{"Replace OpenAI": openAI + " false", "Remove OpenAI": openAI + " true", "Add Ollama": ollama + " false", "Add or Replace Other": " false"} {
+		item, ok := find(entries, "API Tokens", title)
+		if !ok || item.choose == nil {
+			t.Fatalf("missing %s", title)
+		}
+		item.choose()
+		if o.last != want {
+			t.Errorf("got %q for %s", o.last, title)
+		}
 	}
 }

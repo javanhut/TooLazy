@@ -342,4 +342,16 @@ int tl_app_launch(const char *path, tl_app *out, char *error, int capacity);
 // which can be more than fit in capacity.
 int tl_app_pids(const char *const *names, int count, int *out, int capacity);
 
+// MARK: Keychain
+
+// Whether a secret was saved. Never has macOS ask the person.
+int tl_secret_exists(const char *name);
+// Reads a secret, which the caller frees. NULL if there's none. These two return 0, or
+// what went wrong, for tl_secret_problem.
+int tl_secret_read(const char *name, char **value);
+// Replaces a secret. An empty value removes it.
+int tl_secret_save(const char *name, const char *value);
+// Says what went wrong. The caller frees it.
+char *tl_secret_problem(int status);
+
 #endif  // TOOLAZY_MAC_H

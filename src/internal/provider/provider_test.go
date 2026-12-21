@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -22,9 +23,19 @@ func TestClaudeSignIn(t *testing.T) {
 	if _, err := New(Claude, ClaudeURL, ClaudeModel, "", &requests); err == nil || !strings.Contains(err.Error(), "ant auth login") {
 		t.Errorf("without a sign-in: %v", err)
 	}
-	t.Setenv("ANTHROPIC_AUTH_TOKEN", "token")
+	defer func(before func() (string, error)) { SavedKey = before }(SavedKey)
+	SavedKey = func() (string, error) { return "", errors.New("locked") }
+	if _, err := New(Claude, ClaudeURL, ClaudeModel, "", &requests); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("with a locked keychain: %v", err)
+	}
+	SavedKey = func() (string, error) { return "saved", nil }
 	chat, err := New(Claude, ClaudeURL, ClaudeModel, "", &requests)
-	if err != nil || chat.(*claudeChat).server.header.Get("Authorization") != "Bearer token" {
+	if err != nil || chat.(*claudeChat).server.header.Get("X-Api-Key") != "saved" {
+		t.Errorf("with a saved key: %v", err)
+	}
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "token")
+	chat, err = New(Claude, ClaudeURL, ClaudeModel, "", &requests)
+	if err != nil || chat.(*claudeChat).server.header.Get("Authorization") != "Bearer token" || chat.(*claudeChat).server.header.Get("X-Api-Key") != "" {
 		t.Errorf("with a token: %v", err)
 	}
 	request := chat.(*claudeChat).request()

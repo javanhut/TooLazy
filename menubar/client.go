@@ -41,20 +41,31 @@ const (
 )
 
 type state struct {
-	PID      int      `json:"pid"`
-	Mode     string   `json:"mode"`
-	Opened   bool     `json:"opened"`
-	Activity string   `json:"activity"`
-	Paused   bool     `json:"paused"`
-	Waiting  bool     `json:"waiting"`
-	Where    string   `json:"where"`
-	Settings settings `json:"settings"`
-	Sees     bool     `json:"sees"`
-	OnGrid   bool     `json:"on_grid"`
-	Displays []string `json:"displays"`
+	OpenAIToken string   `json:"openai_token,omitempty"`
+	ServerToken string   `json:"server_token,omitempty"`
+	PID         int      `json:"pid"`
+	Mode        string   `json:"mode"`
+	Opened      bool     `json:"opened"`
+	Activity    string   `json:"activity"`
+	Paused      bool     `json:"paused"`
+	Waiting     bool     `json:"waiting"`
+	Where       string   `json:"where"`
+	Settings    settings `json:"settings"`
+	Sees        bool     `json:"sees"`
+	OnGrid      bool     `json:"on_grid"`
+	Displays    []string `json:"displays"`
+	// Key is where the key for Claude comes from. It's "" if TooLazy has no use for
+	// one, or is too old to save it.
+	Key string `json:"key"`
 
 	socket string
 }
+
+const (
+	keyNone        = "none"
+	keySaved       = "saved"
+	keyEnvironment = "environment"
+)
 
 type server struct {
 	Provider string `json:"provider"`
@@ -62,10 +73,17 @@ type server struct {
 	Local    bool   `json:"local"`
 }
 
+type TokenChange struct {
+	BaseURL string  `json:"base_url"`
+	Value   *string `json:"value"`
+}
+
 type request struct {
+	Token  *TokenChange   `json:"token,omitempty"`
 	Set    map[string]any `json:"set,omitempty"`
 	Do     string         `json:"do,omitempty"`
 	Models *server        `json:"models,omitempty"`
+	Key    *string        `json:"key,omitempty"` // "" removes it
 }
 
 type response struct {

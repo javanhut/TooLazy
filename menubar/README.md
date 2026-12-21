@@ -36,8 +36,12 @@ same one. If TooLazy can't use what you chose, it says why and nothing changes.
 - **Several at once:** with more than one TooLazy running, such as one for Claude and one
   of your own, choose which under **Controlling**. One that works for another AI app has
   fewer settings, because that app chooses the model.
-- **API keys** come from the environment TooLazy was started with, and are never saved.
-  So Claude only works in a TooLazy started from a terminal that has a key.
+- **A Claude API key** goes in **Claude API Key…**, or in the question you get when you
+  choose Claude without one. It's hidden as you type or paste it. TooLazy checks it with
+  Anthropic and keeps it in your login keychain, not in its settings file, and only sends
+  it to Anthropic. Replace or remove it in the same place. TooLazy Dev keeps its own.
+- **API Tokens** lets you add, replace or remove a token for OpenAI or a compatible server. Enter the same base URL you use under **Server**, including its path. Use HTTPS or a local loopback address. Token fields mask typing and pasting. The menu shows only the saved status. TooLazy stores tokens in macOS Keychain, separately from settings. Changing the current server’s token starts a fresh conversation after the current task. A launch-time `TOOLAZY_API_KEY` takes precedence over saved tokens.
+  A key for Claude in the environment comes before the saved one.
 
 ## How it works
 
@@ -48,9 +52,11 @@ in a folder only your account can open. A connection is one line of JSON each wa
 {"set": {"model": "gemma4:latest", "local": true}}
 {"do": "pause"}
 {"models": {"provider": "openai", "base_url": "http://localhost:11434/v1"}}
+{"key": "sk-ant-..."}
 {}
 ```
 
-Every answer has the `state`, and an `error` if it was refused. Tasks and approvals can't
+Every answer has the `state`, and an `error` if it was refused. The state says where the
+key for Claude comes from, but never the key. Tasks and approvals can't
 be given this way. TooLazy's AI can't click or type in this app, so it can't loosen its
 own limits. The other side is `src/internal/control` and `src/cmd/toolazy/live.go`.

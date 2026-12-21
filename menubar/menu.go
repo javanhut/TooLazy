@@ -27,6 +27,9 @@ type orders interface {
 	otherModel()
 	useServer(provider, address string)
 	otherServer()
+	enterKey()
+	editToken(address string, remove bool)
+	removeKey()
 	addApp()
 	openTooLazy()
 	forget()
@@ -52,6 +55,7 @@ var servers = []struct{ name, provider, address string }{
 	{"Ollama", "openai", ollama},
 	{"llama.cpp", "openai", llama},
 	{"Claude", "claude", claude},
+	{"OpenAI", "openai", openAI},
 }
 
 func serverName(provider, address string) string {
@@ -177,8 +181,22 @@ func thinking(shown view, person orders) []entry {
 	}
 	place.sub = append(place.sub, entry{title: "Other Server…", checked: !known, choose: person.otherServer})
 
-	return []entry{
-		model, place,
+	entries := []entry{model, place}
+	if shown.now.OpenAIToken != "" {
+		entries = append(entries, tokenMenu(shown.now, person))
+	}
+	switch shown.now.Key {
+	case keyNone:
+		entries = append(entries, entry{title: "Claude API Key…", choose: person.enterKey})
+	case keySaved:
+		entries = append(entries, entry{title: "Claude API Key: Saved", sub: []entry{
+			{title: "Replace…", choose: person.enterKey},
+			{title: "Remove…", choose: person.removeKey},
+		}})
+	case keyEnvironment:
+		entries = append(entries, entry{title: "Claude API Key: From the Environment", disabled: true})
+	}
+	return append(entries, []entry{
 		{title: "Only Local Models", checked: now.Local, choose: func() { person.set(map[string]any{"local": !now.Local}) }},
 		options(person, "Thinking", "effort", now.Effort, []string{"", "none", "low", "medium", "high"}, func(effort string) string {
 			if effort == "" {
@@ -187,7 +205,7 @@ func thinking(shown view, person orders) []entry {
 			return strings.ToUpper(effort[:1]) + effort[1:]
 		}),
 		options(person, "Turn Limit", "max_turns", now.MaxTurns, []int{10, 25, 50, 100, 200}, func(turns int) string { return fmt.Sprint(turns) }),
-	}
+	}...)
 }
 
 // seeing is about what the AI gets to see and use.

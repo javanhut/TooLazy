@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -153,8 +154,8 @@ type playbackHistory struct {
 }
 
 func (p *playbackHistory) at(now time.Time, played int64, spans []span) sentence {
-	for i := len(spans) - 1; i >= 0; i-- {
-		s := spans[i]
+	for _, s := range slices.Backward(spans) {
+
 		if played < s.start {
 			continue
 		}

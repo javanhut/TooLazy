@@ -56,6 +56,26 @@ func TestUnfitModels(t *testing.T) {
 	}
 }
 
+func TestCheckKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" || r.Header.Get("X-Api-Key") != "good" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	for key, want := range map[string]string{
+		"good": "", "bad": "didn't accept", "sk-ant-oat01-x": "sign-in token", "two words": "isn't an API key", "a\nb": "isn't an API key",
+	} {
+		err := checkKey(context.Background(), server.URL, key)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", key, err)
+		}
+	}
+	server.Close()
+	if err := checkKey(context.Background(), server.URL, "good"); err != nil {
+		t.Errorf("no connection says nothing about the key: %v", err)
+	}
+}
+
 func TestModelListLocalOnly(t *testing.T) {
 	if _, err := Models(context.Background(), OpenAI, "https://example.invalid/v1", true); err == nil {
 		t.Fatal("allowed remote lookup in local mode")

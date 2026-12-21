@@ -20,6 +20,7 @@ type fakeOwner struct {
 	mu       sync.Mutex
 	settings Settings
 	did      string
+	key      string
 }
 
 func (f *fakeOwner) State() State {
@@ -40,6 +41,9 @@ func (f *fakeOwner) Do(action string) error { f.did = action; return errors.New(
 func (f *fakeOwner) Models(_ context.Context, server Server) ([]string, error) {
 	return []string{server.BaseURL}, nil
 }
+
+func (f *fakeOwner) SaveToken(base, value string) error          { f.key = value; return nil }
+func (f *fakeOwner) SaveKey(_ context.Context, key string) error { f.key = key; return nil }
 
 // ask sends a line and returns what comes back, or "" if that's nothing.
 func ask(t *testing.T, path, line string) (response Response, raw string) {
@@ -88,6 +92,14 @@ func TestRequests(t *testing.T) {
 	}
 	if got, _ := ask(t, path, `{"models":{"base_url":"here"}}`); !reflect.DeepEqual(got.Models, []string{"here"}) {
 		t.Errorf("models: %+v", got)
+	}
+	for _, key := range []string{"sk-secret", ""} {
+		if got, raw := ask(t, path, `{"token":{"base_url":"https://example.org","value":"`+key+`"}}`); got.Error != "" || owner.key != key || strings.Contains(raw, "sk-secret") {
+			t.Error("token change failed or exposed the token")
+		}
+		if got, raw := ask(t, path, `{"key":"`+key+`"}`); got.Error != "" || owner.key != key || strings.Contains(raw, "sk-secret") {
+			t.Errorf("key %q: %s", key, raw)
+		}
 	}
 	if got, _ := ask(t, path, `nonsense`); got.Error == "" {
 		t.Error("nonsense was fine")

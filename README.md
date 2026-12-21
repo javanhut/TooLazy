@@ -75,7 +75,7 @@ toolazy run --local --model ornith-1.5:9b "Make a new note in TextEdit that says
 # llama.cpp. Its server needs --jinja for tool calls, and --mmproj for pictures.
 toolazy run --local --base-url http://localhost:8080/v1 --model any "..."
 
-# Claude. Sign in first: ant auth login
+# Claude. Save an API key in the menu bar app, or sign in here first: ant auth login
 export ANTHROPIC_AUTH_TOKEN=$(ant auth print-credentials --access-token)   # or set ANTHROPIC_API_KEY
 toolazy run --provider claude "..."
 
@@ -111,7 +111,7 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 
 ### The menu bar app
 
-`imlazy menubar-install` (or `sh menubar/build.sh install`) adds a second app, with the sloth as its icon. It shows the settings of the TooLazy that's running and changes them live: model, server, thinking, allowed apps, display, microphone, spoken replies and more. What a task depends on changes once that task is done. [More about it](menubar/README.md).
+`imlazy menubar-install` (or `sh menubar/build.sh install`) adds a second app, with the sloth as its icon. It shows the settings of the TooLazy that's running and changes them live: model, server, thinking, allowed apps, display, microphone, spoken replies and more. Use **API Tokens** for OpenAI and compatible servers or **Claude API Key** for Anthropic. Both mask input and save credentials in macOS Keychain. What a task depends on changes once that task is done. [More about it](menubar/README.md).
 
 ### Voice
 
