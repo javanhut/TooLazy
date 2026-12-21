@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package voice listens to the person, and speaks the model's replies.
 package voice
 
@@ -358,9 +360,10 @@ func (v *Voice) listen(now time.Time) {
 		v.mu.Lock()
 		echoes := v.echoes
 		v.mu.Unlock()
-		// Local final transcripts (zero timestamp) were already filtered
-		// against the audio playing at capture time.
-		if !at.IsZero() && (isEcho(said, v.aloud()) || command == "" && echoes) {
+		// Local final transcripts were already filtered against the audio playing
+		// at capture time, and so were those without a time.
+		_, screened := v.Ear.(interface{ screensEcho() })
+		if !screened && !at.IsZero() && (isEcho(said, v.aloud()) || command == "" && echoes) {
 			if quiet >= PauseLength {
 				v.Ear.Next()
 			}
@@ -386,6 +389,20 @@ func (v *Voice) listen(now time.Time) {
 	} else {
 		v.Session.Say(text)
 	}
+}
+
+// Considering is whether the person has stopped talking and it hasn't been acted on
+// yet. Saying so at once tells them they were heard, while it's transcribed and
+// any more they might say is waited for.
+func (v *Voice) Considering() bool {
+	if !v.Listening() {
+		return false
+	}
+	if ear, ok := v.Ear.(interface{ Pending() bool }); ok {
+		return ear.Pending()
+	}
+	text, at := v.Ear.Heard()
+	return len(phrase.Words(text)) > 0 && time.Since(at) >= commandPause
 }
 
 // dictation turns what was said into an order to type it, if that's what the

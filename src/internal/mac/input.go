@@ -1,7 +1,6 @@
-package mac
+//go:build darwin
 
-// #include "mac.h"
-import "C"
+package mac
 
 import (
 	"errors"
@@ -11,33 +10,33 @@ import (
 )
 
 // LoadKeyboard reads the person's keyboard layout. Call it on the main thread.
-func LoadKeyboard() bool { return C.tl_keyboard_load() != 0 }
+func LoadKeyboard() bool { return nativeKeyboardLoad() != 0 }
 
 // KeyText is what a key types, with or without Shift. Empty if nothing.
 func KeyText(code uint16, shift bool) string {
-	var text [32]C.char
-	C.tl_key_char(C.uint16_t(code), flag(shift), &text[0], C.int(len(text)))
-	return C.GoString(&text[0])
+	var text [32]byte
+	nativeKeyChar(uint16(code), flag(shift), &text[0], int32(len(text)))
+	return fromHost(&text[0])
 }
 
-func MoveMouse(p Point) { C.tl_mouse_move(C.double(p.X), C.double(p.Y)) }
+func MoveMouse(p Point) { nativeMouseMove(float64(p.X), float64(p.Y)) }
 
 func MouseDown(p Point, right bool, clicks int) {
-	C.tl_mouse_down(C.double(p.X), C.double(p.Y), flag(right), C.int(clicks))
+	nativeMouseDown(float64(p.X), float64(p.Y), flag(right), int32(clicks))
 }
 
 func MouseUp(p Point, right bool, clicks int) {
-	C.tl_mouse_up(C.double(p.X), C.double(p.Y), flag(right), C.int(clicks))
+	nativeMouseUp(float64(p.X), float64(p.Y), flag(right), int32(clicks))
 }
 
-func DragMouse(p Point) { C.tl_mouse_drag(C.double(p.X), C.double(p.Y)) }
+func DragMouse(p Point) { nativeMouseDrag(float64(p.X), float64(p.Y)) }
 
 // Scroll moves the content under the pointer, in points. Positive dy is down.
-func Scroll(dx, dy float64) { C.tl_scroll(C.double(dx), C.double(dy)) }
+func Scroll(dx, dy float64) { nativeScroll(float64(dx), float64(dy)) }
 
 // Key presses or releases a key with CGEventFlags modifiers held.
 func Key(code uint16, modifiers uint64, down bool) {
-	C.tl_key(C.uint16_t(code), C.uint64_t(modifiers), flag(down))
+	nativeKey(uint16(code), uint64(modifiers), flag(down))
 }
 
 // Characters splits text the way a person counts it, each as UTF-16 units.
@@ -46,8 +45,8 @@ func Characters(text string) [][]uint16 {
 	if len(units) == 0 {
 		return nil
 	}
-	lengths := make([]C.int, len(units))
-	count := C.tl_characters((*C.uint16_t)(&units[0]), C.int(len(units)), &lengths[0])
+	lengths := make([]int32, len(units))
+	count := nativeCharacters((*uint16)(&units[0]), int32(len(units)), &lengths[0])
 	characters := make([][]uint16, 0, count)
 	for _, length := range lengths[:count] {
 		characters = append(characters, units[:length])
@@ -62,7 +61,7 @@ func (r Ref) InsertText(text string) (bool, error) {
 	if len(units) == 0 {
 		return true, nil
 	}
-	switch C.tl_insert_text(r.c(), (*C.uint16_t)(&units[0]), C.int(len(units))) {
+	switch nativeInsertText(r.c(), (*uint16)(&units[0]), int32(len(units))) {
 	case 0:
 		return false, nil
 	case 1:
@@ -75,42 +74,42 @@ func (r Ref) InsertText(text string) (bool, error) {
 // TypeCharacter types one of Characters' results, whatever the keyboard layout.
 func TypeCharacter(units []uint16) {
 	if len(units) > 0 {
-		C.tl_type_utf16((*C.uint16_t)(&units[0]), C.int(len(units)))
+		nativeTypeUtf16((*uint16)(&units[0]), int32(len(units)))
 	}
 }
 
 // WatchUser starts watching the person's own input. Without it they couldn't
 // interrupt, so nothing may act if it returns false.
-func WatchUser() bool { return C.tl_user_start() != 0 }
+func WatchUser() bool { return nativeUserStart() != 0 }
 
 // Watching reports whether that still works, since macOS can switch it off.
-func Watching() bool { return C.tl_user_watching() != 0 }
+func Watching() bool { return nativeUserWatching() != 0 }
 
 // StopUser does what pressing Escape twice does.
-func StopUser() { C.tl_user_stop() }
+func StopUser() { nativeUserStop() }
 
 // ReleaseInputs lets go of any button or key still held down.
-func ReleaseInputs() { C.tl_release_held() }
+func ReleaseInputs() { nativeReleaseHeld() }
 
 // UserIdle is how long ago the person last touched the mouse or keyboard.
 func UserIdle() time.Duration {
-	seconds := min(float64(C.tl_user_idle_seconds()), time.Hour.Seconds())
+	seconds := min(float64(nativeUserIdleSeconds()), time.Hour.Seconds())
 	return time.Duration(seconds * float64(time.Second))
 }
 
 // UserStopped reports whether they pressed Escape twice.
-func UserStopped() bool { return C.tl_user_check(C.double(math.Inf(1))) == 1 }
+func UserStopped() bool { return nativeUserCheck(float64(math.Inf(1))) == 1 }
 
 // UserTookOver reports whether they used the mouse or keyboard since start.
-func UserTookOver(start time.Time) bool { return C.tl_user_check(C.double(seconds(start))) == 2 }
+func UserTookOver(start time.Time) bool { return nativeUserCheck(float64(seconds(start))) == 2 }
 
 // ResumeUser forgets a stop, once they've allowed the AI to go on.
-func ResumeUser() { C.tl_user_resume() }
+func ResumeUser() { nativeUserResume() }
 
 // seconds is a time as the native side counts it: since 1970.
 func seconds(t time.Time) float64 { return float64(t.UnixMicro()) / 1e6 }
 
-func flag(on bool) C.int {
+func flag(on bool) int32 {
 	if on {
 		return 1
 	}

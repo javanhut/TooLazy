@@ -1,0 +1,19 @@
+[package]
+name = "toolazy-overlay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(target_os="linux")'.dependencies]
+rscam = {version="0.5",features=["no_wrapper"]}
+x11rb = { version = "0.13", features = ["shape","xtest"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+tempfile = "3"
+
+[target.'cfg(target_os="macos")'.dependencies]
+libloading = "0.8"
+nokhwa = {version="0.10",default-features=false,features=["input-avfoundation","decoding"]}
+
+[workspace]
+members = ["ui"]

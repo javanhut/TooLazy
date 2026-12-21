@@ -2,8 +2,8 @@
 
 ## Layout
 
-`go.mod`, `lazy.toml`, `README.md` and `docs/` are at the root. All Go and
-Objective-C source is under `src/`. Run Go commands from the root.
+`go.mod`, `lazy.toml`, `README.md` and `docs/` are at the root. All Go source
+is under `src/`, and the native host, in Rust, in `host/`. There is no Objective-C. Run Go commands from the root.
 
 | Package | What it does |
 |---|---|
@@ -23,7 +23,12 @@ Objective-C source is under `src/`. Run Go commands from the root.
 | `src/internal/notice` | Messages on stderr, and errors written for the model or the person. |
 | `src/internal/wire` | Reading and writing JSON. |
 | `src/internal/phrase` | Small helpers for text. |
-| `src/internal/mac` | Everything native: Objective-C, cgo and `Info.plist`. |
+| `src/internal/mac` | Calls to macOS, through the library in `host/ui`, and `Info.plist`. |
+| `src/internal/ink` | The lasting drawing: its parts, and painting them into a bitmap. |
+| `src/internal/surface` | Sends the changed tiles of a drawing to the host's window. |
+| `src/internal/gesture` | Finding a hand in camera pictures, and what it does. See [Control by hand](GESTURES.md). |
+| `src/internal/nativehost` | Finding and loading the native parts. |
+| `src/internal/geometry` | Points and rectangles. |
 | `src/internal/fixture` | The small app that the live tests control. |
 
 `menubar/` is the menu bar app, a module of its own: `go build ./...` and `go test ./...`
@@ -35,6 +40,17 @@ Two rules keep this free of import cycles:
 - Nothing under `src/internal` knows about command line options. Pass values in.
 
 ## Build
+
+The native parts are in Rust, in `host/`, so building TooLazy takes Rust too:
+
+- `TooLazyUI.dylib`, from `host/ui`: everything TooLazy does through macOS. Go loads it
+  when it starts. `src/internal/mac/bindings_darwin.go` declares the same functions.
+- `toolazy-overlay`, from `host/src`: the window for drawings, the camera, and the
+  pointer on Linux. It's a program of its own.
+
+The scripts that build apps put both inside the app. For plain builds and tests, run
+`imlazy host` once, and again after changing `host/`. It puts them in
+`~/Library/Application Support/TooLazy/Host`, or in `~/.local/bin` on Linux.
 
 ```sh
 imlazy build      # or: go build -o toolazy ./src/cmd/toolazy

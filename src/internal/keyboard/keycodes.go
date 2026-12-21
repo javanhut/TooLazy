@@ -1,3 +1,5 @@
+//go:build darwin
+
 package keyboard
 
 // KeyCode is a virtual key code: a physical key position, not a character.

@@ -60,7 +60,7 @@ Show partial transcripts as feedback. Dispatch each settled utterance once, supp
 
 ### macOS first use
 
-Keep AppKit on the main thread and retain the native CGO bridge and embedded Info.plist. Use one permission flow for the CLI, widget and MCP host.
+Keep AppKit on the main thread and call macOS through the library in `host/ui`, without cgo. Use one permission flow for the CLI, widget and MCP host.
 
 1. At first use of a protected feature, check the required access without prompting. Skip granted permissions. Explain why access is needed and identify the app macOS lists, which may be the terminal, MCP client or packaged app. If attribution is uncertain, ask the user to confirm the name shown by macOS.
 2. When the user enables desktop control or capture, invoke the supported [Accessibility](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) prompt or [screen capture request](https://developer.apple.com/documentation/coregraphics/cgrequestscreencaptureaccess()) as needed. When they enable listening, check and request [microphone](https://developer.apple.com/documentation/avfoundation/requesting-authorization-to-capture-and-save-media) access. The local Ollama models handle speech recognition and synthesis. For Accessibility and Screen Recording, the installed app opens the right page of System Settings instead and shows its icon, which the user drags into the list. Only the user grants access. Never automate consent, bypass TCC or change settings.

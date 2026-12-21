@@ -11,6 +11,7 @@ stage=$(mktemp -d .build/run.XXXXXXXX)
 trap 'rm -r "$stage"' EXIT
 next="$stage/TooLazy Dev.app"
 mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
+sh scripts/build-overlay.sh "$next/Contents/MacOS"
 go build -o "$next/$bin" ./src/cmd/toolazy
 plist="$next/Contents/Info.plist"
 cp src/internal/mac/Info.plist "$plist"
@@ -22,6 +23,8 @@ plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 plutil -replace CFBundleVersion -string "$version" "$plist"
 
 if [ -f "$app/$bin" ] && cmp -s "$plist" "$app/Contents/Info.plist" &&
+    cmp -s "$app/$bin-overlay" "$next/$bin-overlay" &&
+    cmp -s "$app/Contents/MacOS/TooLazyUI.dylib" "$next/Contents/MacOS/TooLazyUI.dylib" &&
     [ "$(go tool buildid "$app/$bin")" = "$(go tool buildid "$next/$bin")" ] &&
     [ "$(cat .build/dev-signer 2>/dev/null || true)" = "$identity" ] &&
     codesign --verify --strict "$app" 2>/dev/null; then

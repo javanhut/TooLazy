@@ -42,7 +42,7 @@ consented fixture checks. Record blocked or skipped checks explicitly.
 
 | Target | Current evidence | Functional check |
 |---|---|---|
-| macOS | Native implementation present. `src/internal/mac/cgo.go` links Apple frameworks and embeds Info.plist. Live behavior unverified. | Check launcher attribution, denial, two displays, pointer feedback, approvals, takeover and held-input release. Verify voice separately. |
+| macOS | Native implementation present. `src/internal/mac/bindings_darwin.go` loads the library built from `host/ui`. Live behavior unverified. | Check launcher attribution, denial, two displays, pointer feedback, approvals, takeover and held-input release. Verify voice separately. |
 | Windows | No Windows host found. | Verify UI Automation focus, scaled displays, input delivery and safe refusal at privilege boundaries. |
 | Linux X11 | No X11 host found. | Verify AT-SPI targeting, capture, keyboard layout and input release in an isolated session. |
 | Linux Wayland | No Wayland host found. | Verify portal consent, cancellation, capture and input on each supported compositor. Record unavailable capabilities. |

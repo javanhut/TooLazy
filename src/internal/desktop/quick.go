@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -165,6 +167,12 @@ func (d *Desktop) Quick(text string) (report string, done bool, err error) {
 		return d.last.app.Name + ". " + phrase.Clipped(phrase.OrElse(text, "No readable text in this window."), 500), true, nil
 	case "clear the screen", "clear the drawings", "clear drawings", "clear the notes":
 		result, err := d.Show(nil, 0)
+		if err == nil && len(d.ink) > 0 {
+			_, err = d.Ink(map[string]any{"clear": true})
+		}
+		if d.Cleared != nil {
+			d.Cleared()
+		}
 		return result.Text, true, err
 	}
 	if len(phrase.Words(text)) > 12 && !strings.HasPrefix(text, phrase.TypeOrder) {

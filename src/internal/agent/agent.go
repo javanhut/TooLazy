@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package agent works on tasks with a model of the person's choice.
 package agent
 
@@ -28,6 +30,9 @@ type Agent struct {
 	Session *session.Session
 	// Speaker gets everything the model says, as it says it. It may be nil.
 	Speaker Speaker
+	// Situation is what the model should know along with each task, such as which
+	// apps are open, or "". It may be nil.
+	Situation func() string
 
 	// requests counts requests to the model server, retries included.
 	requests *int
@@ -119,6 +124,11 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 }
 
 func (a *Agent) work(ctx context.Context, task string, began time.Time) (string, error) {
+	if a.Situation != nil {
+		if now := a.Situation(); now != "" {
+			task += "\n\n(" + now + ")"
+		}
+	}
 	a.chat.Say(task)
 	for range a.maxTurns {
 		if a.Session != nil {

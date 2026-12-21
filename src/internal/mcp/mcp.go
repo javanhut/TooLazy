@@ -25,6 +25,9 @@ var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 // line. Only protocol messages may go to stdout.
 type Server struct {
 	Call tool.Caller
+	// InkOnly exposes only the portable drawing service.
+	InkOnly      bool
+	Instructions string
 	// Begin is called before each tool call, and Cancel to end the one running.
 	// Both may be nil.
 	Begin, Cancel func()
@@ -193,6 +196,10 @@ func (s Server) answer(message map[string]any) map[string]any {
 
 	switch method {
 	case "initialize":
+		instructions := s.Instructions
+		if instructions == "" {
+			instructions = tool.Instructions
+		}
 		protocol, _ := params["protocolVersion"].(string)
 		if !slices.Contains(mcpVersions, protocol) {
 			protocol = mcpVersions[0]
@@ -201,13 +208,16 @@ func (s Server) answer(message map[string]any) map[string]any {
 			"protocolVersion": protocol,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "toolazy", "version": version.Current.String()},
-			"instructions":    tool.Instructions,
+			"instructions":    instructions,
 		})
 	case "ping":
 		return mcpResult(id, map[string]any{})
 	case "tools/list":
 		tools := make([]any, 0, len(tool.Definitions))
 		for _, definition := range tool.Definitions {
+			if definition.OnScreen || s.InkOnly && definition.Name != "ink" {
+				continue // there are no replies of ours on the screen
+			}
 			tools = append(tools, map[string]any{
 				"name": definition.Name, "description": definition.Description, "inputSchema": definition.Schema,
 				"annotations": map[string]any{"readOnlyHint": definition.ReadOnly, "openWorldHint": true},
@@ -216,7 +226,7 @@ func (s Server) answer(message map[string]any) map[string]any {
 		return mcpResult(id, map[string]any{"tools": tools})
 	case "tools/call":
 		name, _ := params["name"].(string)
-		if !tool.Known(name) {
+		if !tool.ForApps(name) || s.InkOnly && name != "ink" {
 			return mcpError(id, -32602, "Unknown tool")
 		}
 		arguments, _ := params["arguments"].(map[string]any)

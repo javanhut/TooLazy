@@ -1,3 +1,5 @@
+//go:build darwin
+
 package avatar
 
 import (
@@ -70,5 +72,33 @@ func TestCaptionKeepsLinesAndTheNewestWords(t *testing.T) {
 	sloth.Caption("")
 	if got := look(); got != "" {
 		t.Errorf("didn't go away: %q", got)
+	}
+}
+
+// TestHeardCue shows the person they were heard as soon as they stop talking,
+// before what they said is a task.
+func TestHeardCue(t *testing.T) {
+	control := session.New(nil)
+	ear := &voicetest.Ear{}
+	sloth := &Avatar{Session: control, Voice: &voice.Voice{Ear: ear, Mouth: &voicetest.Mouth{}, Session: control}}
+	sloth.SetMicrophone(true)
+	sloth.mu.Lock()
+	sloth.until = time.Time{} // the caption about the microphone is gone
+	sloth.mu.Unlock()
+	ear.Hear("Open Notes", time.Now())
+	if got := sloth.widget(time.Now()); got.Mood != mac.Listening {
+		t.Errorf("while talking: %+v", got)
+	}
+	ear.Hear("Open Notes", time.Now().Add(-400*time.Millisecond))
+	if got := sloth.widget(time.Now()); got.Mood != mac.Thinking || got.Caption != "…" {
+		t.Errorf("after talking: %+v", got)
+	}
+	sloth.Caption("Opened Notes.")
+	if got := sloth.widget(time.Now()); got.Caption != "Opened Notes." {
+		t.Errorf("the cue hid an answer: %+v", got)
+	}
+	ear.Next()
+	if got := sloth.widget(time.Now().Add(time.Minute)); got.Mood != mac.Listening || got.Caption != "" {
+		t.Errorf("after it was taken: %+v", got)
 	}
 }

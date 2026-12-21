@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -36,6 +38,11 @@ type (
 		Seconds float64
 		Text    *string
 	}
+	// HandoffStep has the person complete a CAPTCHA, and waits until they have.
+	HandoffStep struct{}
+	// VoiceControlStep shows Voice Control's settings, for someone who can't use a
+	// mouse or trackpad.
+	VoiceControlStep struct{}
 )
 
 func (ClickStep) step() {}
@@ -53,6 +60,10 @@ func (ScrollStep) step() {}
 func (OpenStep) step() {}
 
 func (WaitStep) step() {}
+
+func (HandoffStep) step() {}
+
+func (VoiceControlStep) step() {}
 
 // parsePair reads a position written as [x,y].
 func parsePair(value any) (x, y float64, ok bool) {
@@ -153,14 +164,19 @@ func parseStep(object map[string]any) (Step, error) {
 		if value, ok := object["text"].(string); ok && value != "" {
 			wanted = &value
 		}
+		// The most to wait: it ends as soon as the text shows, or the screen settles.
 		seconds, ok := wire.Number(object["seconds"])
 		if !ok {
 			seconds = 5
 			if wanted == nil {
-				seconds = 1
+				seconds = 3
 			}
 		}
 		return WaitStep{Seconds: min(max(seconds, 0), 30), Text: wanted}, nil
+	case "handoff":
+		return HandoffStep{}, nil
+	case "voice_control":
+		return VoiceControlStep{}, nil
 	case "":
 		return nil, notice.Errorf("unknown action (missing \"do\")")
 	default:

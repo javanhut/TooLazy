@@ -1,8 +1,6 @@
-package mac
+//go:build darwin
 
-// #include <stdlib.h>
-// #include "mac.h"
-import "C"
+package mac
 
 // Consent is whether the person lets us use something.
 type Consent int
@@ -18,4 +16,4 @@ func (c Consent) String() string {
 }
 
 // MicrophoneConsent checks access without prompting.
-func MicrophoneConsent() Consent { return Consent(C.tl_microphone_permission()) }
+func MicrophoneConsent() Consent { return Consent(nativeMicrophonePermission()) }

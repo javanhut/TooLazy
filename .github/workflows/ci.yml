@@ -33,6 +33,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The native parts, which everything on macOS needs. There's no key to sign with.
+      - name: Build the host
+        run: sh scripts/build-overlay.sh
+        env:
+          TOOLAZY_SIGN_IDENTITY: "-"
       - name: go vet
         run: go vet ./...
       - name: go test

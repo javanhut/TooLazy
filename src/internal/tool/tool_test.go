@@ -18,6 +18,7 @@ func TestPropertiesSortAsWritten(t *testing.T) {
 		{"show", "shapes", []string{"at", "to", "words"}},
 		{"show", "shapes", []string{"id", "words"}},
 		{"show", "shapes", []string{"points", "words"}},
+		{"show", "shapes", []string{"link", "words"}},
 	} {
 		index := slices.IndexFunc(Definitions, func(definition Definition) bool { return definition.Name == test.tool })
 		list := Definitions[index].Schema["properties"].(map[string]any)[test.list].(map[string]any)
@@ -30,5 +31,13 @@ func TestPropertiesSortAsWritten(t *testing.T) {
 		if !slices.IsSorted(test.written) {
 			t.Errorf("%s: a model can't write %v in this order", test.tool, test.written)
 		}
+	}
+}
+
+// TestCaptionsOnlyOnScreen keeps the captions tool away from other AI apps, which
+// show replies themselves.
+func TestCaptionsOnlyOnScreen(t *testing.T) {
+	if !Known("captions") || ForApps("captions") || !ForApps("show") || ForApps("nope") {
+		t.Fatal("captions is offered to the wrong ones")
 	}
 }

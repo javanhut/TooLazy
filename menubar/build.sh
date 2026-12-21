@@ -20,6 +20,8 @@ stage=$(mktemp -d .build/menubar.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 contents="$stage/$name/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
+sh scripts/build-overlay.sh "$contents/MacOS"
+rm "$contents/MacOS/toolazy-overlay" # only TooLazy itself draws
 (cd menubar && go build -o "../$contents/MacOS/menubar" .)
 cp menubar/Info.plist "$contents/Info.plist"
 version=$(sh scripts/version.sh)

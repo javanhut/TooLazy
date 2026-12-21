@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -21,10 +23,9 @@ func CallTool(desktop *Desktop, name string, arguments map[string]any) tool.Resu
 func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool.Result, error) {
 	switch name {
 	case "see":
+		// The list is enough for most apps, and a picture slows every model down.
+		// One comes along anyway when the list says too little.
 		image, chosen := arguments["image"].(bool)
-		if !chosen {
-			image = desktop.host.CanSee() // or the person would be asked for one that may not be needed
-		}
 		display := 0
 		if value := arguments["display"]; value != nil { // some models send null for what they leave out
 			if display, _ = wire.Integer(value); display < 1 {
@@ -32,7 +33,7 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 			}
 		}
 		result, err := desktop.See(image, display)
-		if !chosen && !image && desktop.options.Images && !strings.Contains(result.Text, noPicture) {
+		if !chosen && !desktop.sees && desktop.options.Images && !strings.Contains(result.Text, noPicture) {
 			result.Text += "\n" + noPicture
 		}
 		return result, err
@@ -50,16 +51,13 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 		}
 		return desktop.Act(steps, image, screen)
 	case "show":
-		shapes, ok := arguments["shapes"].([]any)
-		if !ok {
-			return tool.Result{}, notice.Errorf("shapes must be an array of objects")
+		request, err := parseDrawing(arguments)
+		if err != nil {
+			return tool.Result{}, err
 		}
-		seconds := 10.0
-		if value, ok := wire.Number(arguments["seconds"]); ok {
-			seconds = value
-		}
-		add, _ := arguments["append"].(bool)
-		return desktop.draw(shapes, seconds, add)
+		return desktop.draw(request)
+	case "ink":
+		return desktop.Ink(arguments)
 	default:
 		return tool.Result{}, notice.Errorf("Unknown tool %s", name)
 	}

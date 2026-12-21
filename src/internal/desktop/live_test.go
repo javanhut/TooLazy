@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -178,7 +180,7 @@ func TestLiveTakeover(t *testing.T) {
 		fixture.Nudge()
 	}()
 	began := time.Now()
-	text, ok := act(t, desktop, `[{"do":"wait","seconds":10}]`)
+	text, ok := act(t, desktop, `[{"do":"wait","seconds":10,"text":"never shown"}]`)
 	if ok || time.Since(began) > 5*time.Second {
 		t.Errorf("didn't notice the person after %v: %s", time.Since(began), text)
 	}

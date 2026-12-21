@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package avatar is the sloth on the screen that shows what TooLazy is up to.
 package avatar
 
@@ -19,9 +21,15 @@ type Avatar struct {
 	Session *session.Session
 	Voice   *voice.Voice // nil if there's nobody to talk to, as when another app is in charge
 
+	// Apply shows captions with a look from now on, or says why it can't, as for
+	// a font that isn't installed. Keep remembers it for next time. Either may be nil.
+	Apply func(Look) error
+	Keep  func(Look) error
+
 	mu      sync.Mutex
 	caption string
 	until   time.Time
+	look    Look
 }
 
 // Caption shows a text in the middle of the screen for long enough to read.
@@ -45,18 +53,18 @@ func (a *Avatar) Caption(text string) {
 // widget is what it looks like now.
 func (a *Avatar) widget(now time.Time) mac.Widget {
 	doing, working, paused := a.Session.Now()
-	shown := mac.Widget{Working: working || doing == session.Acting || doing == session.Asking, Paused: paused}
+	shown := mac.Widget{Working: working || doing == session.Acting || doing == session.Asking || doing == session.Handing, Paused: paused}
 	a.mu.Lock()
 	if now.Before(a.until) {
 		shown.Caption = a.caption
 	}
 	a.mu.Unlock()
-	speaking := false
+	speaking, heard := false, false
 	if a.Voice != nil {
 		if shown.Microphone = a.Voice.Listening(); shown.Microphone {
 			shown.Level = a.Voice.Ear.Level()
 		}
-		speaking = a.Voice.Mouth.Saying()
+		speaking, heard = a.Voice.Mouth.Saying(), a.Voice.Considering()
 	}
 	switch {
 	case paused:
@@ -66,12 +74,20 @@ func (a *Avatar) widget(now time.Time) mac.Widget {
 		}
 	case doing == session.Asking:
 		shown.Mood, shown.Caption = mac.Asking, "May I? Please answer my question."
+	case doing == session.Handing:
+		shown.Mood = mac.Asking // what's needed was said, and is beside it
 	case doing == session.Acting:
 		shown.Mood = mac.Acting
 	case speaking:
 		shown.Mood = mac.Speaking
 	case doing == session.Thinking:
 		shown.Mood = mac.Thinking
+	case heard:
+		// From the moment the person stops talking, not once it's transcribed.
+		shown.Mood = mac.Thinking
+		if shown.Caption == "" {
+			shown.Caption = "…"
+		}
 	case shown.Microphone:
 		shown.Mood = mac.Listening
 	}

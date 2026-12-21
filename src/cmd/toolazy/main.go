@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Command toolazy lets any AI see and control this Mac.
 package main
 
@@ -38,6 +40,8 @@ import (
 
 const usage = `toolazy: let any AI use this Mac.
 
+  toolazy gestures [--preview]   Point, click and draw with a camera
+  toolazy ink                    Draw from JSON on stdin
   toolazy doctor [--request]     Check permissions, and have macOS ask you for them
   toolazy mcp                    Serve MCP over stdio, for AI apps such as Claude and Cursor
   toolazy run [--model M] [TASK] Choose a model and run a task (no TASK: chat)
@@ -66,6 +70,8 @@ With run
   --voice            Listen and show answers on the screen. With doctor:
                      include Microphone permission
   --speak            Also speak answers aloud with Phonon
+  --camera           Point, click and draw with your hand in front of the camera.
+                     You can also say "turn on the camera", or off
   --metrics FILE     Add a line of JSON about speed and outcome per task
 
 ` + "`run` sends the key in TOOLAZY_API_KEY, if set, to the model server. For Claude,\n" +
@@ -84,6 +90,7 @@ type command struct {
 	direct   bool
 	voice    bool
 	speak    bool
+	camera   bool
 	noWidget bool
 	metrics  string
 	request  bool
@@ -153,6 +160,8 @@ func parseCommand(arguments []string) (command, error) {
 			parsed.direct = true
 		case "--voice":
 			parsed.voice = true
+		case "--camera":
+			parsed.camera = true
 		case "--metrics":
 			parsed.metrics = value
 		case "--request":
@@ -180,8 +189,8 @@ func parseCommand(arguments []string) (command, error) {
 	if parsed.direct && parsed.name != "run" {
 		return parsed, notice.Errorf("--direct only works with run")
 	}
-	if parsed.name != "run" && (parsed.speak || parsed.local || parsed.effort != "" || parsed.metrics != "" || (parsed.voice && parsed.name != "doctor")) {
-		return parsed, notice.Errorf("--voice, --speak, --local, --effort and --metrics only work with run")
+	if parsed.name != "run" && (parsed.speak || parsed.camera || parsed.local || parsed.effort != "" || parsed.metrics != "" || (parsed.voice && parsed.name != "doctor")) {
+		return parsed, notice.Errorf("--voice, --speak, --camera, --local, --effort and --metrics only work with run")
 	}
 	return parsed, nil
 }
@@ -194,6 +203,19 @@ var whenOpened = []string{"run", "--voice"}
 func init() { runtime.LockOSThread() }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "ink" || os.Args[1] == "gestures") {
+		displays := mac.Displays()
+		if len(displays) == 0 {
+			fmt.Fprintln(os.Stderr, "No display")
+			os.Exit(1)
+		}
+		if os.Args[1] == "gestures" {
+			gestureCommand(displays[0].Bounds, displays[0].Scale)
+			return
+		}
+		runInk(displays[0].Bounds, displays[0].Scale, false)
+		return
+	}
 	arguments, opened := os.Args[1:], mac.Opened()
 	if opened {
 		arguments = whenOpened
@@ -472,6 +494,10 @@ func runTasks(parsed command) error {
 	provider.SavedKey = key.read
 	provider.SavedToken = readToken
 	folder, err := supportFolder()
+	kept := "" // where to keep how captions look
+	if err == nil {
+		kept = folder
+	}
 	if parsed.opened && err == nil {
 		if parsed, err = remembered(folder, parsed); err != nil {
 			notice.Logf("Couldn't use the settings from last time: %v.", err)
@@ -504,8 +530,20 @@ func runTasks(parsed command) error {
 	audio := &voice.Local{ListenOnly: !parsed.speak}
 	defer audio.Close()
 	voice := &voice.Voice{Ear: audio, Mouth: audio, Session: control, AloudAlways: parsed.speak, OnScreenOnly: !parsed.speak}
-	sloth := &avatar.Avatar{Session: control, Voice: voice}
+	sloth := &avatar.Avatar{Session: control, Voice: voice, Apply: styleCaptions}
 	voice.Caption = sloth.Caption
+	byHand := &handSwitch{display: parsed.options.Display, control: control, say: voice.Say}
+	control.Local = byHand.asked
+	if kept != "" {
+		look, err := avatar.LoadLook(kept)
+		if err == nil {
+			err = sloth.UseLook(look)
+		}
+		if err != nil {
+			notice.Logf("Captions look as usual: %v.", err)
+		}
+		sloth.Keep = func(look avatar.Look) error { return avatar.SaveLook(kept, look) }
+	}
 	settings := newLive(mode, asked, *first, control)
 	settings.requests, settings.voice, settings.audio, settings.sloth = &requests, voice, audio, sloth
 	settings.suggest = mac.RememberModel
@@ -574,13 +612,22 @@ func runTasks(parsed command) error {
 		mac.ShowWidget(true, true)
 	}
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
+	engine.Tell = voice.Say
+	byHand.attach(engine)
+	defer byHand.off()
+	if parsed.camera {
+		byHand.on()
+	}
 	if !parsed.noWidget {
 		engine.Reading = func(text string) { notice.Logf("%s", text) }
 	}
 	worker := agent.New(first.chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
+		if name == "captions" {
+			return sloth.Restyle(arguments)
+		}
 		return desktop.CallTool(engine, name, arguments)
 	})
-	worker.Session, worker.Speaker = control, voice
+	worker.Session, worker.Speaker, worker.Situation = control, voice, engine.Situation
 	if parsed.task != "" {
 		control.Add(parsed.task)
 		control.Close() // only this, and what's said or added meanwhile
@@ -667,4 +714,11 @@ func chatLine(session *session.Session, line string) string {
 		session.Add(line)
 	}
 	return ""
+}
+
+// styleCaptions shows captions with a look from now on.
+func styleCaptions(look avatar.Look) error {
+	color, _ := strconv.ParseInt(strings.TrimPrefix(look.Color, "#"), 16, 32)
+	background, _ := strconv.ParseInt(strings.TrimPrefix(look.Background, "#"), 16, 32)
+	return mac.StyleCaptions(look.Font, look.Size, int(color), int(background))
 }

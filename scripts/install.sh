@@ -21,6 +21,7 @@ build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 contents="$build/TooLazy.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
+sh scripts/build-overlay.sh "$contents/MacOS"
 go build -o "$contents/MacOS/toolazy" ./src/cmd/toolazy
 cp src/internal/mac/Info.plist "$contents/Info.plist"
 version=$(sh scripts/version.sh)

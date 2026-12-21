@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package session is how the person steers the AI: tasks, pausing and stopping.
 package session
 
@@ -22,11 +24,19 @@ const (
 	Acting    Activity = "Using your Mac"
 	Asking    Activity = "Waiting for your approval"
 	Listening Activity = "Listening"
+	// Handing is waiting for the person to do something only they may do, such as
+	// a CAPTCHA.
+	Handing Activity = "Waiting for you"
 )
 
 // Session is what the person controls from outside the AI's work: pausing,
 // stopping, and what to do next. Anything may call it at any time.
 type Session struct {
+	// Local handles what must not wait for the current task or reach a model, such
+	// as turning off the camera, and reports whether it did. Set it before use. It
+	// may be nil, and must not block.
+	Local func(text string) bool
+
 	mu       sync.Mutex
 	activity Activity
 	// resting is the activity to show when there's no work.
@@ -109,6 +119,9 @@ func (s *Session) Stop() {
 
 // Add puts a task at the end of the queue.
 func (s *Session) Add(task string) {
+	if s.Local != nil && s.Local(task) {
+		return
+	}
 	if task = strings.TrimSpace(task); task != "" {
 		s.update(func() { s.queue = append(s.queue, task) })
 	}
@@ -117,6 +130,9 @@ func (s *Session) Add(task string) {
 // Say passes something on to the task being worked on, or makes it a task if
 // there is none.
 func (s *Session) Say(text string) {
+	if s.Local != nil && s.Local(text) {
+		return
+	}
 	if text = strings.TrimSpace(text); text == "" {
 		return
 	}

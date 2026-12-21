@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package permission walks the person through what macOS lets only them allow.
 package permission
 
