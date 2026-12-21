@@ -137,6 +137,18 @@ func (a *app) do(action string)          { a.send(request{Do: action}) }
 func (a *app) control(pid int)           { a.shown.now = state{PID: pid} }
 func (a *app) quit()                     { systray.Quit() }
 
+// quitTooLazy ends the TooLazy being controlled, and this app too unless there's
+// another one to control.
+func (a *app) quitTooLazy() {
+	if _, err := ask(a.shown.now.socket, request{Do: "quit"}, slow); err != nil {
+		tell("TooLazy didn't quit", err.Error())
+		return
+	}
+	if len(a.shown.all) < 2 {
+		a.quit()
+	}
+}
+
 func (a *app) otherModel() {
 	if model := askFor("Which model should TooLazy use?", "Use its name as the server knows it. It has to be able to call tools.",
 		a.shown.models, a.shown.now.Settings.Model, "Switch"); model != "" {

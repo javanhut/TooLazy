@@ -89,6 +89,8 @@ const TL_COMMAND_SAY = 7
 const TL_COMMAND_MODEL = 8
 const TL_COMMAND_NEWS = 9
 const TL_COMMAND_CHECKING = 10
+const TL_COMMAND_CAMERA_ON = 11
+const TL_COMMAND_CAMERA_OFF = 12
 const TL_MOOD_ASLEEP = 0
 const TL_MOOD_LISTENING = 1
 const TL_MOOD_THINKING = 2
@@ -167,7 +169,8 @@ var (
 	nativeApproveCancel               func()
 	nativeStatusInit                  func(int32, int32)
 	nativeStatusSet                   func(*byte, *byte, *byte, int32, **byte, int32)
-	nativeStatusVersion               func(*byte, int32)
+	nativeStatusVersion               func(*byte, *byte, int32)
+	nativeStatusCamera                func(int32)
 	nativeStatusPoll                  func(*byte, int32) int32
 	nativeMicrophonePermission        func() int32
 	nativeRequestMicrophone           func()
@@ -278,6 +281,7 @@ func init() {
 	purego.RegisterLibFunc(&nativeStatusInit, h, "tl_status_init")
 	purego.RegisterLibFunc(&nativeStatusSet, h, "tl_status_set")
 	purego.RegisterLibFunc(&nativeStatusVersion, h, "tl_status_version")
+	purego.RegisterLibFunc(&nativeStatusCamera, h, "tl_status_camera")
 	purego.RegisterLibFunc(&nativeStatusPoll, h, "tl_status_poll")
 	purego.RegisterLibFunc(&nativeMicrophonePermission, h, "tl_microphone_permission")
 	purego.RegisterLibFunc(&nativeRequestMicrophone, h, "tl_request_microphone")

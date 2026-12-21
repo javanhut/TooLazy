@@ -21,6 +21,7 @@ func (o *ordered) removeKey()                         { o.last = "remove key" }
 func (o *ordered) addApp()                            { o.last = "add app" }
 func (o *ordered) openTooLazy()                       { o.last = "open" }
 func (o *ordered) forget()                            { o.last = "forget" }
+func (o *ordered) quitTooLazy()                       { o.last = "quit all" }
 func (o *ordered) quit()                              { o.last = "quit" }
 
 func example() state {
@@ -70,7 +71,8 @@ func TestChoices(t *testing.T) {
 		{"Controlling: TooLazy app/For an AI app", "control 8"},
 		{"Pause", "pause"},
 		{"Stop", "stop"},
-		{"Quit", "quit"},
+		{"Stop and Quit TooLazy", "quit all"},
+		{"Quit Menu Bar App", "quit"},
 	} {
 		one, ok := find(entries, strings.Split(test.path, "/")...)
 		if !ok || one.disabled || one.choose == nil {
@@ -118,7 +120,7 @@ func TestModesShowWhatTheyHave(t *testing.T) {
 	for mode, want := range map[string]map[string]bool{
 		modeRun:    {"Model": true, "Microphone": true, "Send": true},
 		modeDirect: {"Model": false, "Microphone": true, "Allowed": true},
-		modeMCP:    {"Model": false, "Microphone": false, "Speak": false, "Send": true, "Show": true, "Stop": true},
+		modeMCP:    {"Model": false, "Microphone": false, "Speak": false, "Send": true, "Show": true, "Stop": true, "Stop and Quit TooLazy": true},
 	} {
 		now := example()
 		now.Mode = mode
@@ -135,6 +137,28 @@ func TestModesShowWhatTheyHave(t *testing.T) {
 	}
 	if _, ok := find(entries, "Open TooLazy"); !ok {
 		t.Error("no way to open TooLazy")
+	}
+}
+
+func TestCamera(t *testing.T) {
+	for camera, others := range map[string]string{"on": "off", "off": "on"} {
+		now := example()
+		now.Camera = camera
+		person := &ordered{}
+		entries := menu(view{now: now}, person)
+		for title, does := range map[string]string{"Camera On": "on", "Camera Off": "off"} {
+			one, ok := find(entries, title)
+			if !ok || one.disabled || one.checked != (does != others) {
+				t.Fatalf("while %s, %s: found %v, %+v", camera, title, ok, one)
+			}
+			if one.choose(); person.last != "camera_"+does {
+				t.Errorf("%s did %q", title, person.last)
+			}
+		}
+	}
+	// One without control by hand, or that's too old, doesn't mention a camera.
+	if _, ok := find(menu(view{now: example()}, &ordered{}), "Camera"); ok {
+		t.Error("offers a camera that can't be switched")
 	}
 }
 

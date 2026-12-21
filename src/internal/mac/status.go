@@ -18,10 +18,13 @@ const (
 	SayCommand Command = TL_COMMAND_SAY
 	// ModelCommand asks for another model.
 	ModelCommand Command = TL_COMMAND_MODEL
-	// NewsCommand asks what's new in the latest version.
+	// NewsCommand is for the line about a new version.
 	NewsCommand Command = TL_COMMAND_NEWS
-	// CheckingCommand turns checking for new versions on or off.
+	// CheckingCommand turns automatic updates on or off.
 	CheckingCommand Command = TL_COMMAND_CHECKING
+	// These turn control by hand on and off.
+	CameraOnCommand  Command = TL_COMMAND_CAMERA_ON
+	CameraOffCommand Command = TL_COMMAND_CAMERA_OFF
 )
 
 // Status is what the menu bar item says.
@@ -47,12 +50,15 @@ func SetStatus(status Status) {
 	nativeStatusSet(symbol, state, task, flag(status.Paused), &queue[0], int32(len(status.Queue)))
 }
 
-// ShowVersion offers a newer version in the menu, unless it's "", and shows whether
-// TooLazy checks for them.
-func ShowVersion(latest string, checking bool) {
-	cLatest := terminated(latest)
-	nativeStatusVersion(cLatest, flag(checking))
+// ShowVersion has a line about a new version in the menu, unless it's "", and shows
+// whether TooLazy updates by itself. news goes in the menu bar beside the symbol.
+func ShowVersion(line, news string, checking bool) {
+	cLine, cNews := terminated(line), terminated(news)
+	nativeStatusVersion(cLine, cNews, flag(checking))
 }
+
+// ShowCamera shows in the menu whether the camera is on, with a way to change that.
+func ShowCamera(on bool) { nativeStatusCamera(flag(on)) }
 
 // NextCommand takes the oldest choice not handled yet. The text is the task to add.
 func NextCommand() (Command, string) {

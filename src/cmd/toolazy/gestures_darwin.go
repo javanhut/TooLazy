@@ -13,15 +13,20 @@ import (
 	"toolazy/src/internal/notice"
 	"toolazy/src/internal/phrase"
 	"toolazy/src/internal/session"
+	"toolazy/src/internal/tool"
 )
 
 // handSwitch turns control by hand on and off during `toolazy run`. The camera is
-// off until the person asks for it, on the command line or in words. The model has
-// no way to.
+// off until the person asks for it, on the command line, in words or in the menu bar.
+// The model can only turn it off.
 type handSwitch struct {
 	display int // from 1, or 0 for the main one
 	control *session.Session
 	say     func(string)
+	// changed hears whether it's on, whenever that changes. It may be nil.
+	changed func(on bool)
+	// work is control by hand itself, until the context ends. Nil for the real one.
+	work func(ctx context.Context, clear chan struct{}) error
 
 	mu      sync.Mutex
 	stop    context.CancelFunc
@@ -80,14 +85,19 @@ func (s *handSwitch) on() bool {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	s.stop, s.clear, s.when = stop, make(chan struct{}, 1), time.Time{}
-	clear := s.clear
+	s.tell(true)
+	clear, work := s.clear, s.work
+	if work == nil {
+		work = s.run
+	}
 	go func() {
-		err := s.run(ctx, clear)
+		err := work(ctx, clear)
 		s.mu.Lock()
 		cancelled := ctx.Err() != nil // before stop, which cancels it too
 		if !cancelled {               // it ended by itself
 			stop()
 			s.stop = nil
+			s.tell(false)
 		}
 		s.mu.Unlock()
 		if err != nil && !cancelled || errors.Is(err, errNoCamera) {
@@ -101,13 +111,47 @@ func (s *handSwitch) on() bool {
 	return true
 }
 
-func (s *handSwitch) off() {
+func (s *handSwitch) isOn() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stop != nil {
-		s.stop()
-		s.stop = nil
+	return s.stop != nil
+}
+
+// off stops it, and reports whether it was on.
+func (s *handSwitch) off() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stop == nil {
+		return false
 	}
+	s.stop()
+	s.stop = nil
+	s.tell(false)
+	return true
+}
+
+// tell passes on a change. The caller holds the lock, so changes arrive in order.
+func (s *handSwitch) tell(on bool) {
+	if s.changed != nil {
+		s.changed(on)
+	}
+}
+
+// turn is for the menu.
+func (s *handSwitch) turn(on bool) {
+	if on {
+		s.on()
+	} else {
+		s.off()
+	}
+}
+
+// offForModel is the camera_off tool.
+func (s *handSwitch) offForModel() tool.Result {
+	if s.off() {
+		return tool.Result{Text: "The camera is off. Everything else is still running."}
+	}
+	return tool.Result{Text: "The camera was already off."}
 }
 
 func (s *handSwitch) run(ctx context.Context, clear chan struct{}) error {

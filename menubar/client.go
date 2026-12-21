@@ -57,6 +57,9 @@ type state struct {
 	// Key is where the key for Claude comes from. It's "" if TooLazy has no use for
 	// one, or is too old to save it.
 	Key string `json:"key"`
+	// Camera is "on" or "off". It's "" if TooLazy has no control by hand, or is too
+	// old to switch it from here.
+	Camera string `json:"camera"`
 
 	socket string
 }

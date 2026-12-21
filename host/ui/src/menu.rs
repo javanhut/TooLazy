@@ -1,7 +1,7 @@
 //! The menu bar item: what the AI is doing, and the person's controls over it. And what
 //! the person chose, there or at the sloth, for Go to collect.
 use crate::ask::{ask_with_focus, Ask};
-use crate::{ns, on_main, put, text};
+use crate::{on_main, put, text};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
@@ -24,6 +24,8 @@ pub const SAY: i32 = 7;
 const MODEL: i32 = 8;
 const NEWS: i32 = 9;
 const CHECKING: i32 = 10;
+const CAMERA_ON: i32 = 11;
+const CAMERA_OFF: i32 = 12;
 
 /// What the person chose and Go hasn't collected yet. None until there's a menu.
 static CHOSEN: Mutex<Option<VecDeque<(i32, String)>>> = Mutex::new(None);
@@ -82,9 +84,13 @@ struct Status {
     // something to say.
     latest: Retained<NSMenuItem>,
     checking: Retained<NSMenuItem>,
+    camera_on: Retained<NSMenuItem>,
+    camera_off: Retained<NSMenuItem>,
 }
 
 thread_local! {
+    // What the menu bar shows, and what comes after it if there's news.
+    static SYMBOL: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
     static STATUS: RefCell<Option<Status>> = const { RefCell::new(None) };
 }
 
@@ -97,6 +103,14 @@ fn add(menu: &NSMenu, title: &str, action: Option<Sel>, target: Option<&Target>)
 }
 
 impl Status {
+    fn title(&self, mtm: MainThreadMarker) {
+        if let Some(button) = self.item.button(mtm) {
+            SYMBOL.with_borrow(|(symbol, news)| {
+                let title = if news.is_empty() { symbol.clone() } else { format!("{symbol} {news}") };
+                button.setTitle(&NSString::from_str(&title));
+            });
+        }
+    }
     fn line(&self, text: &str) {
         if !text.is_empty() {
             add(&self.menu, text, None, None).setEnabled(false);
@@ -134,8 +148,9 @@ pub extern "C" fn tl_status_init(can_queue: i32, can_switch: i32) {
             item.setHidden(true);
             item
         };
-        let (latest, checking) = (kept("", NEWS), kept("Check for Updates Daily", CHECKING));
-        STATUS.set(Some(Status { item, menu, target, can_queue: can_queue != 0, can_switch: can_switch != 0, latest, checking }));
+        let (latest, checking) = (kept("", NEWS), kept("Update Automatically", CHECKING));
+        let (camera_on, camera_off) = (kept("Camera On", CAMERA_ON), kept("Camera Off", CAMERA_OFF));
+        STATUS.set(Some(Status { item, menu, target, can_queue: can_queue != 0, can_switch: can_switch != 0, latest, checking, camera_on, camera_off }));
     })
 }
 
@@ -151,9 +166,8 @@ pub unsafe extern "C" fn tl_status_set(
 ) {
     on_main(|mtm| {
         let Some(status) = STATUS.with_borrow(Clone::clone) else { return };
-        if let Some(button) = status.item.button(mtm) {
-            button.setTitle(&ns(symbol));
-        }
+        SYMBOL.with_borrow_mut(|shown| shown.0 = text(symbol).to_string());
+        status.title(mtm);
         let menu = &status.menu;
         let separate = || menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.removeAllItems();
@@ -168,6 +182,8 @@ pub unsafe extern "C" fn tl_status_set(
         status.choice("Stop", STOP);
         let visible = crate::widget::tl_widget_visible() != 0;
         status.action(if visible { "Hide Widget" } else { "Show Widget" }, sel!(toggleWidget:));
+        menu.addItem(&status.camera_on);
+        menu.addItem(&status.camera_off);
         if !status.can_queue {
             status.version();
             return;
@@ -189,15 +205,31 @@ pub unsafe extern "C" fn tl_status_set(
     })
 }
 
-/// Offers a newer version in the menu, unless it's "", and says whether TooLazy checks for
-/// them. Until the first call the menu has nothing about versions.
+/// Shows whether the camera is on, and lets the person change that. Until the first call the
+/// menu has nothing about a camera.
 #[no_mangle]
-pub unsafe extern "C" fn tl_status_version(latest: *const c_char, checking: i32) {
+pub extern "C" fn tl_status_camera(on: i32) {
     on_main(|_: MainThreadMarker| {
         let Some(status) = STATUS.with_borrow(Clone::clone) else { return };
-        let version = text(latest);
-        status.latest.setTitle(&NSString::from_str(&format!("Version {version} Is Available…")));
-        status.latest.setHidden(version.is_empty());
+        for (item, checked) in [(&status.camera_on, on != 0), (&status.camera_off, on == 0)] {
+            item.setState(if checked { NSControlStateValueOn } else { NSControlStateValueOff });
+            item.setHidden(false);
+        }
+    })
+}
+
+/// Has a line about a new version in the menu, unless it's "", and says whether TooLazy
+/// updates by itself. news goes in the menu bar itself, beside the symbol. Until the first
+/// call the menu has nothing about versions.
+#[no_mangle]
+pub unsafe extern "C" fn tl_status_version(line: *const c_char, news: *const c_char, checking: i32) {
+    on_main(|mtm| {
+        let Some(status) = STATUS.with_borrow(Clone::clone) else { return };
+        let line = text(line);
+        status.latest.setTitle(&NSString::from_str(line));
+        status.latest.setHidden(line.is_empty());
+        SYMBOL.with_borrow_mut(|shown| shown.1 = text(news).to_string());
+        status.title(mtm);
         status.checking.setState(if checking != 0 { NSControlStateValueOn } else { NSControlStateValueOff });
         status.checking.setHidden(false);
     })

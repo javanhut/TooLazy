@@ -75,7 +75,19 @@ type State struct {
 	// Key is where the key for Claude comes from, if this TooLazy can use one. The key
 	// itself is never told.
 	Key KeySource `json:"key,omitempty"`
+	// Camera is whether control by hand is on, or "" if this TooLazy doesn't have it.
+	// It isn't one of the Settings, because those are remembered, and the camera is
+	// always off until the person asks for it.
+	Camera Switch `json:"camera,omitempty"`
 }
+
+// Switch is something that's on or off.
+type Switch string
+
+const (
+	On  Switch = "on"
+	Off Switch = "off"
+)
 
 // KeySource is where the key for Claude comes from.
 type KeySource string
@@ -104,7 +116,7 @@ type Request struct {
 	Token *TokenChange `json:"token,omitempty"`
 	// Set holds the Settings to change, and leaves out the rest.
 	Set json.RawMessage `json:"set,omitempty"`
-	// Do is pause, resume or stop.
+	// Do is pause, resume, stop, camera_on, camera_off or quit.
 	Do     string  `json:"do,omitempty"`
 	Models *Server `json:"models,omitempty"`
 	// Key is a key for Claude to save. "" removes the one that's saved.

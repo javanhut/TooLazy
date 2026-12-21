@@ -289,9 +289,9 @@ func (s *Session) Check() error {
 
 // Obey carries out what the person picks in the menu bar or on the widget, for as
 // long as the program runs. stop is called along with stopping the task,
-// microphone to turn listening on or off, model to choose another model, and version
-// with either command about new versions.
-func (s *Session) Obey(stop, microphone, model func(), version func(mac.Command)) {
+// microphone to turn listening on or off, model to choose another model, camera
+// to turn it on or off, and version with either command about new versions.
+func (s *Session) Obey(stop, microphone, model func(), camera func(on bool), version func(mac.Command)) {
 	for {
 		command, text := mac.NextCommand()
 		switch command {
@@ -306,6 +306,8 @@ func (s *Session) Obey(stop, microphone, model func(), version func(mac.Command)
 			go microphone() // it may have to wait for the person's permission
 		case mac.ModelCommand:
 			go model() // it waits for the person to choose
+		case mac.CameraOnCommand, mac.CameraOffCommand:
+			camera(command == mac.CameraOnCommand)
 		case mac.NewsCommand, mac.CheckingCommand:
 			version(command)
 		case mac.SayCommand:

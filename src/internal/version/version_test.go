@@ -58,14 +58,14 @@ func says(text string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(text)) }
 }
 
-func TestCheckAsksOnceADay(t *testing.T) {
+func TestCheckAsksOnceAnHour(t *testing.T) {
 	c, visits, latest, on := github(t, says(`version = "0.2.0"`))
 	c.check()
 	c.check()
 	if *visits != 1 || *latest != (Version{0, 2, 0}) || !*on {
 		t.Fatalf("asked %d times, showing %v, %v", *visits, *latest, *on)
 	}
-	for _, checked := range []time.Time{time.Now().Add(-25 * time.Hour), time.Now().Add(time.Hour)} { // or the clock was wrong
+	for _, checked := range []time.Time{time.Now().Add(-61 * time.Minute), time.Now().Add(time.Hour)} { // or the clock was wrong
 		c.change(func(now *kept) { now.Checked = checked })
 		c.check()
 	}
@@ -103,7 +103,7 @@ func TestTurnedOffWhileAsking(t *testing.T) {
 	}
 }
 
-// Whatever goes wrong, it stays quiet, and tries again the next hour.
+// Whatever goes wrong, it stays quiet, and tries again soon.
 func TestBadAnswers(t *testing.T) {
 	for name, answer := range map[string]http.HandlerFunc{
 		"older":    says(`version = "0.1.4"`),

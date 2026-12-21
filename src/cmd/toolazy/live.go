@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"toolazy/src/internal/avatar"
 	"toolazy/src/internal/control"
@@ -36,6 +38,8 @@ type live struct {
 	// halt is what stopping does besides ending the task.
 	halt     func()
 	requests *int
+	// quit ends the whole of TooLazy.
+	quit func()
 	// voice, audio and sloth are nil without a voice, as for another AI app.
 	voice *voice.Voice
 	audio *voice.Local
@@ -51,6 +55,8 @@ type live struct {
 	// key is the saved key for Claude, or nil if there's no use for one.
 	key    *claudeKey
 	tokens func(string) tokenItem
+	// byHand turns the camera on and off, or is nil without control by hand.
+	byHand *handSwitch
 
 	// changing is held during a change, which may have to ask a model server.
 	changing sync.Mutex
@@ -69,8 +75,14 @@ type live struct {
 
 // newLive starts from the settings TooLazy was started with.
 func newLive(mode control.Mode, asked command, ready brain, session *session.Session) *live {
-	return &live{mode: mode, asked: asked, ready: ready, session: session, halt: func() {}, startWidget: func() {},
+	return &live{mode: mode, asked: asked, ready: ready, session: session, halt: func() {}, quit: quitSoon, startWidget: func() {},
 		installed: installed, suggest: func(string) {}}
+}
+
+// quitSoon ends TooLazy as Quit in its own menu does, which lets go of any button or key
+// held down. It leaves a moment to answer whoever asked.
+func quitSoon() {
+	time.AfterFunc(200*time.Millisecond, func() { syscall.Kill(os.Getpid(), syscall.SIGTERM) })
 }
 
 // take returns what to work with from now on, and whether that changed since the
@@ -313,13 +325,20 @@ func (l *live) State() control.State {
 	if l.key != nil {
 		key = l.key.source()
 	}
+	var camera control.Switch
+	if l.byHand != nil {
+		camera = control.Off
+		if l.byHand.isOn() {
+			camera = control.On
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := control.State{
 		PID: os.Getpid(), Mode: l.mode, Opened: l.asked.opened, Activity: string(doing), Paused: paused,
 		Waiting: l.fresh && (working || doing == session.Acting || doing == session.Asking), Where: l.ready.where,
 		Settings: l.settingsLocked(), Sees: l.ready.options.Images, OnGrid: l.ready.options.Grid,
-		Key: key,
+		Key: key, Camera: camera,
 	}
 	state.OpenAIToken = l.tokenSource(provider.OpenAIURL)
 	if state.Settings.Provider == provider.OpenAI {
@@ -341,6 +360,18 @@ func (l *live) Do(action string) error {
 	case "stop":
 		l.session.Stop()
 		l.halt()
+	case "quit":
+		if l.byHand != nil {
+			l.byHand.off()
+		}
+		l.session.Stop()
+		l.halt()
+		l.quit()
+	case "camera_on", "camera_off":
+		if l.byHand == nil {
+			return notice.Errorf("This TooLazy doesn't have control by hand.")
+		}
+		l.byHand.turn(action == "camera_on")
 	default:
 		return notice.Errorf("Unknown action %s", action)
 	}
@@ -419,6 +450,10 @@ const settingsFile = "settings.json"
 
 // remember keeps settings for the next time the app is opened.
 func remember(folder string, settings control.Settings) error {
+	return keepSettings(folder, settingsFile, settings)
+}
+
+func keepSettings(folder, file string, settings control.Settings) error {
 	data, err := wire.Encode(settings)
 	if err != nil {
 		return err
@@ -427,7 +462,7 @@ func remember(folder string, settings control.Settings) error {
 		return err
 	}
 	// Written beside it first, so it's never half a file.
-	path := filepath.Join(folder, settingsFile)
+	path := filepath.Join(folder, file)
 	if err := os.WriteFile(path+".new", append(data, '\n'), 0o600); err != nil {
 		return err
 	}
@@ -438,20 +473,29 @@ func remember(folder string, settings control.Settings) error {
 // two: the app always starts listening, and it asks which model to use, suggesting
 // the last one.
 func remembered(folder string, asked command) (command, error) {
-	data, err := os.ReadFile(filepath.Join(folder, settingsFile))
+	settings, err := readSettings(filepath.Join(folder, settingsFile), asked)
 	if errors.Is(err, fs.ErrNotExist) {
 		return asked, nil
 	}
 	if err != nil {
 		return asked, err
 	}
+	settings.Model = asked.model
+	return asked.with(settings), nil
+}
+
+// readSettings are those of a command, with the ones in a file applied to them.
+func readSettings(path string, asked command) (control.Settings, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return control.Settings{}, err
+	}
 	settings, err := control.Merge(settingsOf(asked), data)
 	if err == nil {
 		err = check(settings)
 	}
 	if err != nil {
-		return asked, fmt.Errorf("%s: %w", settingsFile, err)
+		return control.Settings{}, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
-	settings.Model = asked.model
-	return asked.with(settings), nil
+	return settings, nil
 }

@@ -58,13 +58,26 @@ type Scene struct {
 // Stroke draws by hand: from where the last call ended, or from a new start. Only
 // the new stretch is painted.
 func (d *Scene) Stroke(to Point, width float64, color string, start bool) {
+	d.stroke(to, inkPart{kind: "pen", inks: []Op{{Color: color, Width: width}}}, start)
+}
+
+// Rub erases by hand, as Stroke draws: only what it passes over. It's a part of the
+// drawing like any other, so Undo brings back what it erased.
+func (d *Scene) Rub(to Point, width float64, start bool) {
+	d.stroke(to, inkPart{kind: "erase", inks: []Op{{Kind: Erase, Width: width}}}, start)
+}
+
+func (d *Scene) stroke(to Point, begun inkPart, start bool) {
 	if start || len(d.parts) == 0 {
 		if len(d.parts) >= inkHeld {
 			return
 		}
-		d.parts = append(d.parts, inkPart{kind: "pen", inks: []Op{{Color: color, Width: width}}})
+		d.parts = append(d.parts, begun)
 	}
 	part := &d.parts[len(d.parts)-1]
+	if part.kind != begun.kind {
+		return // the drawing was full when this began
+	}
 	line := &part.inks[0]
 	line.Points = append(line.Points, to)
 	stretch := *line

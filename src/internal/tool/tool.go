@@ -40,8 +40,8 @@ type Definition struct {
 	Schema      map[string]any
 	// ReadOnly is whether it leaves everything as it is.
 	ReadOnly bool
-	// OnScreen is for a tool about how TooLazy shows replies itself, which it
-	// doesn't for another AI app.
+	// OnScreen is for a tool about TooLazy's own captions or camera, which it doesn't
+	// have when it works for another AI app.
 	OnScreen bool
 }
 
@@ -203,6 +203,13 @@ var Definitions = []Definition{drawingTool,
 				"size":       map[string]any{"type": "number", "description": "Text size in points, 12 to 48. Bigger is about 28, much bigger 36."},
 			},
 		},
+	},
+	{
+		Name:     "camera_off",
+		OnScreen: true,
+		Description: "Turn off the camera that TooLazy uses for hand gestures, when the user wants it off. Everything else keeps running, so never quit or stop TooLazy for this. " +
+			"You can't turn it on: the user does that, by saying \"turn on the camera\" or in the menu bar.",
+		Schema: map[string]any{"type": "object", "properties": map[string]any{}},
 	},
 }
 

@@ -34,10 +34,13 @@ func TestPropertiesSortAsWritten(t *testing.T) {
 	}
 }
 
-// TestCaptionsOnlyOnScreen keeps the captions tool away from other AI apps, which
-// show replies themselves.
-func TestCaptionsOnlyOnScreen(t *testing.T) {
+// TestOnlyOnScreen keeps the tools for captions and the camera away from other AI
+// apps, whose TooLazy has neither.
+func TestOnlyOnScreen(t *testing.T) {
 	if !Known("captions") || ForApps("captions") || !ForApps("show") || ForApps("nope") {
 		t.Fatal("captions is offered to the wrong ones")
+	}
+	if !Known("camera_off") || ForApps("camera_off") {
+		t.Fatal("camera_off is offered to the wrong ones")
 	}
 }

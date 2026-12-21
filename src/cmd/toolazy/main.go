@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -419,31 +420,79 @@ func serve(parsed command) int {
 }
 
 // checkVersions has the menu say when there's a newer TooLazy, and returns what to do
-// with the person's choices about that. It only tells them: installing is up to them.
-func checkVersions() (choose func(mac.Command)) {
+// with the person's choices about that. update installs it, for the app the person
+// opened; without it, it only tells them. say is told once if this TooLazy is new.
+func checkVersions(update *updater, say func(string)) (choose func(mac.Command)) {
 	folder, err := supportFolder()
 	if err != nil {
 		notice.Logf("Can't check for updates: %v.", err)
 		return func(mac.Command) {}
 	}
+	var mu sync.Mutex
 	var said version.Version
-	checker := version.NewChecker(folder, func(latest version.Version, on bool) {
-		text := ""
-		if latest != (version.Version{}) {
-			text = latest.String()
-			if latest != said {
-				notice.Logf("TooLazy %s is available, and this is %s. What's new: %s", latest, version.Current, version.Page)
-			}
-			said = latest
+	line, news, failed, on := "", "", false, true
+	// change changes what the menu says, and shows that.
+	change := func(change func()) {
+		mu.Lock()
+		defer mu.Unlock()
+		change()
+		mac.ShowVersion(line, news, on)
+	}
+	if update != nil && updated(folder, version.Current) {
+		line, news = fmt.Sprintf("Updated to %s: See What's New…", version.Current), "Updated"
+		notice.Logf("TooLazy was updated to %s. What's new: %s", version.Current, version.Page)
+		say(fmt.Sprintf("TooLazy was updated to %s.", version.Current))
+		time.AfterFunc(15*time.Minute, func() { change(func() { news = "" }) }) // the line stays
+	}
+	if update != nil {
+		update.show = func(step updateStep, to version.Version) {
+			change(func() {
+				failed = step == updateFailed
+				line = fmt.Sprintf(map[updateStep]string{
+					building:      "Getting Version %s…",
+					waitingToRest: "Version %s Installs When TooLazy Is Idle…",
+					updateFailed:  "Couldn't Update to %s: See Why…",
+				}[step], to)
+				news = ""
+				if failed {
+					news = "Update failed"
+				}
+			})
 		}
-		mac.ShowVersion(text, on)
+	}
+	checker := version.NewChecker(folder, func(latest version.Version, checking bool) {
+		newer := latest != (version.Version{})
+		change(func() {
+			on = checking
+			if newer && latest != said {
+				notice.Logf("TooLazy %s is available, and this is %s. What's new: %s", latest, version.Current, version.Page)
+				line, news, failed, said = fmt.Sprintf("Version %s Is Available…", latest), "Update", false, latest
+			} else if !newer && said != latest {
+				line, news, failed, said = "", "", false, latest
+			}
+		})
+		if update != nil {
+			update.allowed.Store(checking)
+			if newer {
+				update.offer(latest)
+			}
+		}
 	})
 	go checker.Run()
 	return func(chosen mac.Command) {
 		if chosen == mac.CheckingCommand {
 			checker.Toggle()
-		} else if err := exec.Command("/usr/bin/open", version.Page).Run(); err != nil {
-			notice.Logf("Couldn't open %s: %v.", version.Page, err)
+			return
+		}
+		page := version.Page
+		change(func() {
+			news = ""
+			if failed {
+				page = filepath.Join(folder, updateLog)
+			}
+		})
+		if err := exec.Command("/usr/bin/open", page).Run(); err != nil {
+			notice.Logf("Couldn't open %s: %v.", page, err)
 		}
 	}
 }
@@ -453,7 +502,7 @@ func serveMCP(parsed command) {
 	control := session.New(mac.SetStatus)
 	control.Doing(session.Idle)
 	// There's no task of ours to end, so after a stop the next step has to ask.
-	go control.Obey(mac.StopUser, func() {}, func() {}, checkVersions())
+	go control.Obey(mac.StopUser, func() {}, func() {}, func(bool) {}, checkVersions(nil, nil))
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
 	settings := newLive(controlled.MCP, parsed, brain{command: parsed}, control)
 	settings.halt = mac.StopUser
@@ -499,8 +548,11 @@ func runTasks(parsed command) error {
 		kept = folder
 	}
 	if parsed.opened && err == nil {
-		if parsed, err = remembered(folder, parsed); err != nil {
-			notice.Logf("Couldn't use the settings from last time: %v.", err)
+		again := false
+		if parsed, again = goOn(folder, parsed); !again {
+			if parsed, err = remembered(folder, parsed); err != nil {
+				notice.Logf("Couldn't use the settings from last time: %v.", err)
+			}
 		}
 	}
 	if !direct && parsed.model == "" {
@@ -534,6 +586,8 @@ func runTasks(parsed command) error {
 	voice.Caption = sloth.Caption
 	byHand := &handSwitch{display: parsed.options.Display, control: control, say: voice.Say}
 	control.Local = byHand.asked
+	byHand.changed = mac.ShowCamera
+	mac.ShowCamera(false)
 	if kept != "" {
 		look, err := avatar.LoadLook(kept)
 		if err == nil {
@@ -547,6 +601,7 @@ func runTasks(parsed command) error {
 	settings := newLive(mode, asked, *first, control)
 	settings.requests, settings.voice, settings.audio, settings.sloth = &requests, voice, audio, sloth
 	settings.suggest = mac.RememberModel
+	settings.byHand = byHand
 	if !direct {
 		settings.key = key
 		settings.tokens = serverToken
@@ -606,7 +661,21 @@ func runTasks(parsed command) error {
 			mac.Alert(fmt.Sprintf("Still using %s. %v", settings.settings().Model, err))
 		}
 	}
-	go control.Obey(func() {}, sloth.ToggleMicrophone, switchModel, checkVersions())
+	var update *updater
+	if parsed.opened && kept != "" {
+		update = &updater{folder: kept, source: mainSource, rest: restFor,
+			// Restarting would end a task, a question, and what was drawn by hand.
+			resting: func() bool {
+				doing, working, paused := control.Now()
+				return !working && !paused && (doing == session.Idle || doing == session.Listening) &&
+					len(control.Waiting()) == 0 && !byHand.isOn()
+			},
+			leave: func(to version.Version) error {
+				sloth.Caption(fmt.Sprintf("Updating TooLazy to %s. Back in a moment.", to))
+				return keepForRestart(kept, settings.settings())
+			}}
+	}
+	go control.Obey(func() {}, sloth.ToggleMicrophone, switchModel, byHand.turn, checkVersions(update, sloth.Caption))
 	ready.Store(true)
 	if settings.wantsWidget() {
 		mac.ShowWidget(true, true)
@@ -622,8 +691,11 @@ func runTasks(parsed command) error {
 		engine.Reading = func(text string) { notice.Logf("%s", text) }
 	}
 	worker := agent.New(first.chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
-		if name == "captions" {
+		switch name {
+		case "captions":
 			return sloth.Restyle(arguments)
+		case "camera_off":
+			return byHand.offForModel()
 		}
 		return desktop.CallTool(engine, name, arguments)
 	})

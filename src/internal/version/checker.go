@@ -21,14 +21,14 @@ const (
 
 	source  = "https://raw.githubusercontent.com/javanhut/TooLazy/main/version.toml"
 	fileMax = 4 << 10
-	// daily is how often to ask, and hourly how often to see if it's time to. The Mac
+	// hourly is how often to ask, and often how often to see if it's time to. The Mac
 	// may have slept, been offline, or another TooLazy may have asked already.
-	daily  = 24 * time.Hour
 	hourly = time.Hour
+	often  = 5 * time.Minute
 )
 
 // Checker finds out about newer versions while TooLazy runs. All it does is read a
-// version number: it never downloads, runs or installs a program.
+// version number. Installing one is up to whoever is told.
 type Checker struct {
 	file string
 	show func(latest Version, on bool)
@@ -52,13 +52,13 @@ func NewChecker(folder string, show func(latest Version, on bool)) *Checker {
 	return &Checker{file: filepath.Join(folder, "updates.json"), show: show, current: Current, source: source, wake: make(chan struct{}, 1)}
 }
 
-// Run checks once a day, for as long as the program runs.
+// Run checks once an hour, for as long as the program runs.
 func (c *Checker) Run() {
 	for {
 		c.check()
 		select {
 		case <-c.wake:
-		case <-time.After(hourly):
+		case <-time.After(often):
 		}
 	}
 }
@@ -77,12 +77,12 @@ func (c *Checker) Toggle() {
 func (c *Checker) check() {
 	now := c.read()
 	c.tell(now)
-	if since := time.Since(now.Checked); now.Off || since >= 0 && since < daily {
+	if since := time.Since(now.Checked); now.Off || since >= 0 && since < hourly {
 		return
 	}
 	latest, err := c.fetch()
 	if err != nil {
-		return // such as offline: try again in an hour, without bothering anyone
+		return // such as offline: try again soon, without bothering anyone
 	}
 	if err := c.change(func(now *kept) { now.Checked, now.Latest = time.Now(), latest }); err != nil {
 		notice.Logf("Couldn't keep when TooLazy last checked for updates: %v.", err)

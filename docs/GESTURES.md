@@ -7,6 +7,7 @@ you turn it on, and nothing it sees is saved or sent anywhere.
 
 - While TooLazy runs, say or type "turn on the camera". "Turn off the camera" works at
   once, even in the middle of a task. Or start with `toolazy run --camera`.
+- In TooLazy's own menu, or the [menu bar app](../menubar/README.md), choose **Camera On** or **Camera Off**.
 - Without a model: `toolazy gestures`. With `--preview` it only shows where you point
   and draw, and leaves the pointer alone. `Ctrl-C` ends it.
 
@@ -14,19 +15,25 @@ The first time, macOS asks whether TooLazy may use the camera. If you refuse, To
 says so and opens the right page of System Settings. On Linux you need to be allowed to
 read `/dev/video0`, usually by being in the `video` group.
 
-A model can't turn on the camera, and neither can an AI app over MCP.
+TooLazy's model can turn the camera off when you ask, in whatever words, and everything
+else goes on running. It has no tool to turn it on, and an AI app over MCP has neither.
 
 ## Gestures
 
 | Hand | What it does |
 |---|---|
 | Index finger alone | Aims. A ring shows where, and an outline what a click would hit. |
-| Thumb and index finger together | Clicks once, or draws for as long as they touch. It only counts right after aiming. |
+| Thumb and index finger together | Clicks once, or draws or erases for as long as they touch. It only counts right after aiming. |
 | Open palm | Stops at once. |
-| Open palm swept right, left | Picks the pen, or the pointer. |
-| Open palm swept down | Takes back the last stroke, with the pen. |
+| Open palm swept right, left | Picks the next tool, or the one before: selector, pen, eraser. |
+| Open palm swept down | Takes back the last stroke, of the pen or the eraser. |
 
-"Clear the drawings" wipes what you drew too.
+Icons for the three tools appear near the bottom of the screen when you open your hand,
+with the one you have filled in. They stay for as long as you have the pen or the eraser.
+
+The eraser takes away only what you rub over, and its ring is as wide as what it erases.
+It works on what you drew by hand, not on what TooLazy drew. "Clear the drawings" wipes
+both.
 
 Point at something and say "click this" or "what's that?": the model is told which
 control you mean, for up to four seconds after you lower your hand. While TooLazy uses

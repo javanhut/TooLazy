@@ -146,7 +146,7 @@ func TestSweepAndDraw(t *testing.T) {
 		t.Error("undid something with the pointer")
 	}
 	sweep(-40, 0) // to the person's right
-	if !f.Draw {
+	if f.Tool != Pen {
 		t.Fatal("no pen after a sweep to the right")
 	}
 	f.show(hand(true, false), 10)
@@ -167,9 +167,23 @@ func TestSweepAndDraw(t *testing.T) {
 	if undone(sweep(0, 40)) != 1 {
 		t.Error("a sweep down doesn't undo once")
 	}
-	sweep(40, 0)
-	if f.Draw {
-		t.Error("still the pen after a sweep to the left")
+	for _, step := range []struct {
+		x    float64
+		want Tool
+	}{{-40, Eraser}, {-40, Eraser}, {40, Pen}, {40, Pointer}, {40, Pointer}} {
+		if got := sweep(step.x, 0); f.Tool != step.want || !got[0].Open {
+			t.Errorf("a sweep of %v got tool %d, want %d", step.x, f.Tool, step.want)
+		}
+	}
+}
+
+// TestErase rubs for as long as the fingers touch, and never clicks.
+func TestErase(t *testing.T) {
+	f := film{Controller: Controller{Tool: Eraser}}
+	f.show(hand(true, false), 10)
+	got := f.show(pinching(), 10)
+	if last := got[9]; !last.Ink || !last.Continue || clicks(got) != 0 {
+		t.Errorf("got %+v and %d clicks", last, clicks(got))
 	}
 }
 

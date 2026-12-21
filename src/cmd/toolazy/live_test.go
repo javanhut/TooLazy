@@ -251,6 +251,23 @@ func TestSavingAKey(t *testing.T) {
 	}
 }
 
+// TestQuit stops the task and the camera, and then ends TooLazy, in every mode.
+func TestQuit(t *testing.T) {
+	for _, mode := range []control.Mode{control.Run, control.Direct, control.MCP} {
+		settings := startLive(t, mode, "gemma")
+		quit, off := 0, 0
+		settings.quit = func() { quit++ }
+		if mode != control.MCP {
+			settings.byHand = &handSwitch{stop: func() { off++ }}
+		}
+		settings.session.Add("a long task")
+		ctx, _, _ := settings.session.Next()
+		if err := settings.Do("quit"); err != nil || quit != 1 || ctx.Err() == nil || (off == 1) != (mode != control.MCP) {
+			t.Errorf("%s: %v, quit %d times, task %v, camera off %d times", mode, err, quit, ctx.Err(), off)
+		}
+	}
+}
+
 func TestSpeakingAndListening(t *testing.T) {
 	settings := startLive(t, control.Run, "gemma")
 	settings.voice = &voice.Voice{Ear: &voicetest.Ear{}, Mouth: &voicetest.Mouth{}, Session: settings.session, OnScreenOnly: true}

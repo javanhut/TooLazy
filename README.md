@@ -46,9 +46,17 @@ To give Accessibility or Screen Recording, drag TooLazy's icon into the list: To
 
 ### Updates
 
-Once a day, TooLazy looks at the version number in [`version.toml`](version.toml) on GitHub. If there's a newer one, its menu says **Version 0.2.0 Is Available…**, which opens the list of changes. That's all it does: it never downloads or runs a new version by itself, and it sends nothing about you or your Mac. To turn it off, choose **Check for Updates Daily** in the same menu.
+Once an hour, TooLazy looks at the version number in [`version.toml`](version.toml) on GitHub, which goes up after each push to `main` that passes its checks. If there's a newer one, the app you opened updates itself:
 
-To update, look at the changes, get them, and install again:
+1. It downloads `main` from GitHub and builds it here, signed with your own key. That takes Go and Rust, as installing did. Your checkout isn't used or changed.
+2. It waits until it has had nothing to do for a minute, with the camera off. Its menu says so meanwhile.
+3. It restarts with the same model and settings. The menu bar then says **Updated**, and the menu **Updated to 0.2.0: See What's New…**, which opens the list of changes. The menu bar app is updated too, if you installed it. A conversation starts afresh.
+
+If that fails, the TooLazy you have stays, the menu bar says **Update failed**, and the menu opens the log. It doesn't try that version again until you reopen TooLazy.
+
+**This runs whatever is on `main`, with the permissions you gave TooLazy.** To turn off both checking and updating, choose **Update Automatically** in the same menu. It sends nothing about you or your Mac. A TooLazy in a terminal, or one that works for an AI app, never updates itself: it only says that there's a newer version, and is the new one the next time it starts.
+
+To update by hand, look at the changes, get them, and install again:
 
 ```sh
 ivaldi sync          # or: git pull
@@ -124,7 +132,7 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 
 ### The menu bar app
 
-`imlazy menubar-install` (or `sh menubar/build.sh install`) adds a second app, with the sloth as its icon. It shows the settings of the TooLazy that's running and changes them live: model, server, thinking, allowed apps, display, microphone, spoken replies and more. Use **API Tokens** for OpenAI and compatible servers or **Claude API Key** for Anthropic. Both mask input and save credentials in macOS Keychain. What a task depends on changes once that task is done. [More about it](menubar/README.md).
+`imlazy menubar-install` (or `sh menubar/build.sh install`) adds a second app, with the sloth as its icon. It shows the settings of the TooLazy that's running and changes them live: model, server, thinking, allowed apps, display, microphone, camera, spoken replies and more. Use **API Tokens** for OpenAI and compatible servers or **Claude API Key** for Anthropic. Both mask input and save credentials in macOS Keychain. What a task depends on changes once that task is done. [More about it](menubar/README.md).
 
 ### Voice
 
@@ -161,7 +169,7 @@ Say “make your text bigger”, or ask for another font or color, to change its
 
 ### Control by hand
 
-Say “turn on the camera”, or start with `toolazy run --camera`. Point with your index finger to move the pointer, and touch thumb and finger to click. Sweep an open hand to the right to draw, and to the left to go back. Point at something and say “click this”. The camera stays off until you ask, pictures never leave your computer, and no model can turn it on. `toolazy gestures` does the same without a model, also on Linux. [More about it](docs/GESTURES.md).
+Say “turn on the camera”, choose **Camera On** in the menu bar, or start with `toolazy run --camera`. Point with your index finger to move the pointer, and touch thumb and finger to click. Sweep an open hand to the right for the pen and then the eraser, and to the left to go back; icons show which one you have. Point at something and say “click this”. The camera stays off until you ask, pictures never leave your computer, and the model can turn it off but not on. `toolazy gestures` does the same without a model, also on Linux. [More about it](docs/GESTURES.md).
 
 ### CAPTCHAs
 
@@ -208,7 +216,7 @@ Most models can't take live video, so the engine does the watching:
 
 - **Esc twice** stops the AI. It needs your approval to resume.
 - **Your mouse and keyboard win.** Using them ends whatever it was doing, and lets go of anything it was holding down.
-- **The menu bar item** shows what it's doing, and lets you pause, resume, stop and queue tasks, switch models and quit.
+- **The menu bar item** shows what it's doing, and lets you pause, resume, stop and queue tasks, turn the camera on and off, switch models and quit.
 - **Risky steps ask first**, with a ring around the target and what would happen: buttons such as Send, Delete or Buy in a dozen languages, OK in a dialog about deleting, Return in chat apps, password fields, switches in System Settings. No answer means no. If anything changed while you decided, it isn't done.
 - **Permission Mode** in the sloth menu controls when TooLazy asks. A change applies to the next task or MCP call and clears temporary app approvals.
 - **macOS permission prompts are off limits.** Only you can answer those.

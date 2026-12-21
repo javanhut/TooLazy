@@ -38,6 +38,22 @@ old=$app
 before=$(identity_of "$old")
 after=$(identity_of "$build/TooLazy.app")
 
+# For scripts/update.sh: wait until the TooLazy that's running says so.
+if [ -n "${TOOLAZY_UPDATE:-}" ]; then
+    if [ "$before" != "$after" ]; then
+        echo "The new TooLazy is signed with another key, so macOS would forget its permissions. Install it yourself." >&2
+        exit 1
+    fi
+    : >"$TOOLAZY_UPDATE/ready"
+    while [ ! -e "$TOOLAZY_UPDATE/go" ]; do
+        kill -0 "$TOOLAZY_UPDATE_PID" 2>/dev/null || {
+            echo "TooLazy quit before it was updated. Nothing was installed." >&2
+            exit 1
+        }
+        sleep 1
+    done
+fi
+
 # An app that's running stays the old one, and opening it again only brings that back.
 # MCP servers have arguments, so this leaves them to the AI apps that use them.
 for running in "$app" "$home"; do

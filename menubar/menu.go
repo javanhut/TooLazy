@@ -33,6 +33,7 @@ type orders interface {
 	addApp()
 	openTooLazy()
 	forget()
+	quitTooLazy()
 	quit()
 }
 
@@ -109,13 +110,19 @@ func menu(shown view, person orders) []entry {
 			toggle("Microphone", "microphone", now.Settings.Microphone),
 			toggle("Speak Replies Aloud", "speak", now.Settings.Speak))
 	}
+	if now.Camera != "" {
+		entries = append(entries,
+			entry{title: "Camera On", checked: now.Camera == "on", choose: func() { person.do("camera_on") }},
+			entry{title: "Camera Off", checked: now.Camera == "off", choose: func() { person.do("camera_off") }})
+	}
 	entries = append(entries, toggle("Show the Sloth", "widget", now.Settings.Widget), separator)
 	if now.Paused {
 		entries = append(entries, entry{title: "Resume", choose: func() { person.do("resume") }})
 	} else {
 		entries = append(entries, entry{title: "Pause", choose: func() { person.do("pause") }})
 	}
-	return append(entries, entry{title: "Stop", choose: func() { person.do("stop") }}, separator, leave)
+	return append(entries, entry{title: "Stop", choose: func() { person.do("stop") }}, separator,
+		entry{title: "Stop and Quit TooLazy", choose: person.quitTooLazy}, leave)
 }
 
 func heading(now state) string {

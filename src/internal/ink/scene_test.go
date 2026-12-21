@@ -76,6 +76,36 @@ func TestByHand(t *testing.T) {
 	}
 }
 
+// TestRubByHand erases a piece of a stroke, and not the rest or what's beside it.
+func TestRubByHand(t *testing.T) {
+	r := ink.Rect{W: 1024, H: 768}
+	paper := &surface.Paper{Canvas: ink.New(r, 1)}
+	scene := ink.Scene{Bounds: r, Space: r, Host: paper}
+	there := func(x, y int) bool { return paper.Image.RGBAAt(x, y).A == 255 }
+	for _, y := range []float64{100, 200} {
+		scene.Stroke(ink.Point{X: 10, Y: y}, 4, "#FF0000", true)
+		scene.Stroke(ink.Point{X: 900, Y: y}, 4, "#FF0000", false)
+	}
+	scene.Rub(ink.Point{X: 500, Y: 80}, 20, true)
+	scene.Rub(ink.Point{X: 500, Y: 120}, 20, false)
+	if there(500, 100) || !there(480, 100) || !there(520, 100) || !there(500, 200) {
+		t.Fatal("erased the wrong part")
+	}
+	scene.Stroke(ink.Point{X: 500, Y: 90}, 4, "#00FF00", true)
+	scene.Stroke(ink.Point{X: 500, Y: 110}, 4, "#00FF00", false)
+	if !there(500, 100) {
+		t.Error("can't draw where it was erased")
+	}
+	scene.Undo()
+	if there(500, 100) || !there(480, 100) {
+		t.Error("undoing the new stroke brought back what was erased, or took more")
+	}
+	scene.Undo()
+	if !there(500, 100) {
+		t.Error("undoing the eraser didn't bring the piece back")
+	}
+}
+
 // TestStopWithoutAnimation stops a drawing that isn't animated part of the way.
 func TestStopWithoutAnimation(t *testing.T) {
 	r := ink.Rect{W: 1024, H: 768}

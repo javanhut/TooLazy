@@ -21,7 +21,7 @@ add it in System Settings > General > Login Items.
 
 | Setting | When |
 | --- | --- |
-| Microphone, sloth, pause, stop | At once |
+| Microphone, camera, sloth, pause, stop | At once |
 | Speaking replies aloud | Off at once, on from the next reply |
 | Model, server, only local models, thinking, turn limit, screenshots, positions, allowed apps, permission mode, display | At once if TooLazy is idle, or else after the current task |
 
@@ -33,6 +33,11 @@ same one. If TooLazy can't use what you chose, it says why and nothing changes.
 - **Remembered:** if you opened TooLazy as an app, it starts with the same settings next
   time. It still asks which model to use, and always starts listening. In a terminal, or
   for another AI app, changes last until that TooLazy quits.
+- **Camera On** and **Camera Off** switch [control by hand](../docs/GESTURES.md). The check
+  mark shows which it is. This isn't remembered: the camera is off each time TooLazy starts.
+- **Stop and Quit TooLazy** ends the task, turns off the camera and quits TooLazy itself,
+  and then this app. With more than one TooLazy running, it quits the one you're
+  controlling, and this app stays for the others. **Quit Menu Bar App** leaves TooLazy running.
 - **Several at once:** with more than one TooLazy running, such as one for Claude and one
   of your own, choose which under **Controlling**. One that works for another AI app has
   fewer settings, because that app chooses the model.
@@ -51,6 +56,8 @@ in a folder only your account can open. A connection is one line of JSON each wa
 ```json
 {"set": {"model": "gemma4:latest", "local": true}}
 {"do": "pause"}
+{"do": "camera_on"}
+{"do": "quit"}
 {"models": {"provider": "openai", "base_url": "http://localhost:11434/v1"}}
 {"key": "sk-ant-..."}
 {}

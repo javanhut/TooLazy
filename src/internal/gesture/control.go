@@ -7,25 +7,36 @@ import (
 
 type Point struct{ X, Y float64 }
 
+// Tool is what the hand works with. Sweeping goes through them in this order.
+type Tool int
+
+const (
+	Pointer Tool = iota
+	Pen
+	Eraser
+)
+
 // Action is what the hand asks for in one picture.
 type Action struct {
 	Aim      Point // on the display, from 0 to 1
 	Visible  bool  // there is an aim to show
 	Click    bool
-	Ink      bool // draw to Aim
+	Ink      bool // draw to Aim, or erase with the eraser
 	Continue bool // from the last aim, instead of starting there
-	Undo     bool // take away the last stroke
+	Undo     bool // take back the last stroke, of either
+	Open     bool // the palm is open, so a sweep may come
 }
 
 // Controller turns what a hand does into actions:
 //
 //   - The index finger alone aims.
-//   - Thumb and index finger together click, or draw for as long as they touch.
+//   - Thumb and index finger together click, or draw or erase for as long as they
+//     touch.
 //     That only counts right after aiming, so other hands and habits do nothing.
-//   - An open palm stops everything at once. Swept to the right it picks the pen,
-//     to the left the pointer, and down it takes back the last stroke.
+//   - An open palm stops everything at once. Swept to the right it picks the next
+//     tool, to the left the one before, and down it takes back the last stroke.
 type Controller struct {
-	Draw       bool // the pen instead of the pointer
+	Tool       Tool
 	Unmirrored bool // the camera doesn't face the person
 	Margin     float64
 
@@ -72,7 +83,7 @@ const (
 
 // Reset forgets the hand, but not which tool it had.
 func (c *Controller) Reset() {
-	*c = Controller{Draw: c.Draw, Unmirrored: c.Unmirrored, Margin: c.Margin, swiped: c.swiped}
+	*c = Controller{Tool: c.Tool, Unmirrored: c.Unmirrored, Margin: c.Margin, swiped: c.swiped}
 }
 
 func clamp(v float64) float64 { return max(0, min(1, v)) }
@@ -127,9 +138,9 @@ func (c *Controller) Update(hand Hand, width, height int, now time.Time) Action 
 		return c.pinch(finger, now)
 	}
 	if c.pinched { // let go: aim again before the next
-		tool := c.last
+		last := c.last
 		c.Reset()
-		c.last = tool
+		c.last = last
 	}
 	if !index || others > 0 {
 		if c.aimed.IsZero() || now.Sub(c.aimed) > armedFor {
@@ -157,14 +168,20 @@ func (c *Controller) Update(hand Hand, width, height int, now time.Time) Action 
 
 // open is an open palm: hands off, or a sweep.
 func (c *Controller) open(palm Point, now time.Time) (action Action) {
+	action.Open = true
 	if c.opened.IsZero() || now.Sub(c.opened) > sweepWithin {
 		c.opened, c.palm = now, palm
 	}
 	if across, down := palm.X-c.palm.X, palm.Y-c.palm.Y; now.Sub(c.swiped) > sweepAgain {
 		switch {
 		case math.Abs(across) > sweep && math.Abs(down) < aside:
-			c.Draw, c.swiped = across > 0, now
-		case down > sweep && math.Abs(across) < aside && c.Draw:
+			if across > 0 {
+				c.Tool = min(c.Tool+1, Eraser)
+			} else {
+				c.Tool = max(c.Tool-1, Pointer)
+			}
+			c.swiped = now
+		case down > sweep && math.Abs(across) < aside && c.Tool != Pointer:
 			action.Undo, c.swiped = true, now
 		}
 	}
@@ -186,7 +203,7 @@ func (c *Controller) pinch(finger Point, now time.Time) Action {
 	if now.Sub(c.closed) < steady {
 		return action
 	}
-	if c.Draw {
+	if c.Tool != Pointer {
 		// From where it aimed, moving as the hand does.
 		c.aim = Point{clamp(c.anchor.X + (finger.X-c.from.X)/(1-2*c.Margin)), clamp(c.anchor.Y + (finger.Y-c.from.Y)/(1-2*c.Margin))}
 		action.Aim, action.Ink, action.Continue = c.aim, true, c.triggered

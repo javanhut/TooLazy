@@ -22,7 +22,7 @@ import (
 	"toolazy/src/internal/surface"
 )
 
-const handHelp = "Camera on. Point to aim, and touch thumb and finger to click. Sweep an open hand right for the pen, left for the pointer, down to undo."
+const handHelp = "Camera on. Point to aim, and touch thumb and finger to click. Sweep an open hand right for the pen and then the eraser, left to go back, down to undo."
 
 // errNoCamera is when the person or the system doesn't allow the camera.
 var errNoCamera = errors.New("TooLazy may not use the camera. Allow it in System Settings, Privacy & Security, Camera, then turn it on again")
@@ -33,7 +33,7 @@ func gestureCommand(area ink.Rect, scale float64) {
 	camera := flags.Uint("camera", 0, "camera index")
 	preview := flags.Bool("preview", false, "show aim and ink without moving or clicking the system pointer")
 	h := hands{area: area, scale: scale, target: target}
-	flags.BoolVar(&h.control.Draw, "draw", false, "start with the pen")
+	draw := flags.Bool("draw", false, "start with the pen")
 	flags.BoolVar(&h.control.Unmirrored, "unmirrored", false, "for a camera that doesn't face you")
 	flags.Float64Var(&h.control.Margin, "margin", handMargin, "part of the picture to leave out on each side (0 to 0.4)")
 	flags.Parse(os.Args[2:])
@@ -42,6 +42,9 @@ func gestureCommand(area ink.Rect, scale float64) {
 		os.Exit(2)
 	}
 	h.camera = *camera
+	if *draw {
+		h.control.Tool = gesture.Pen
+	}
 	h.say = func(text string) { fmt.Fprintln(os.Stderr, text) }
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -102,8 +105,9 @@ func (c canvasOnly) ClearInk(area ink.Rect) {
 func (canvasOnly) ShowNib(bool, ink.Point, string) {}
 
 const (
-	pointerColor, penColor = "#00C5FF", "#FF7030"
-	penWidth               = 2.5
+	penWidth = 2.5
+	// rubberWidth is how wide the eraser is. The ring around it is just as wide.
+	rubberWidth = 24.0
 	// stale is how old a picture may be and still do something.
 	stale = 200 * time.Millisecond
 )
@@ -144,7 +148,8 @@ func (h *hands) run(ctx context.Context) error {
 
 	canvas := ink.New(h.area, h.scale)
 	scene := &ink.Scene{Bounds: h.area, Space: h.area, Host: canvasOnly{canvas}}
-	view := handView{canvas: canvas, window: window}
+	view := handView{canvas: canvas, window: window, screen: h.area}
+	tool, picked := h.control.Tool, time.Now()
 	quiet := time.NewTicker(250 * time.Millisecond)
 	defer quiet.Stop()
 	started := false
@@ -191,10 +196,10 @@ func (h *hands) run(ctx context.Context) error {
 		}
 
 		at := ink.Point{X: h.area.X + action.Aim.X*(h.area.W-1), Y: h.area.Y + action.Aim.Y*(h.area.H-1)}
-		color, outline := pointerColor, ink.Rect{}
-		if h.control.Draw {
-			color = penColor
+		if h.control.Tool != tool {
+			tool, picked = h.control.Tool, time.Now()
 		}
+		color, outline := handTools[tool].color, ink.Rect{}
 		if action.Undo {
 			scene.Undo()
 		}
@@ -203,9 +208,11 @@ func (h *hands) run(ctx context.Context) error {
 				h.aimed(at)
 			}
 			switch {
+			case action.Ink && tool == gesture.Eraser:
+				scene.Rub(at, rubberWidth, !action.Continue)
 			case action.Ink:
 				scene.Stroke(at, penWidth, color, !action.Continue)
-			case !h.control.Draw:
+			case tool == gesture.Pointer:
 				if move != nil {
 					if err := move(at, action.Click); err != nil {
 						return err
@@ -219,24 +226,29 @@ func (h *hands) run(ctx context.Context) error {
 				}
 			}
 		}
-		if err := view.show(at, action.Visible, outline, color); err != nil {
+		if err := view.show(at, action.Visible, outline, paletteNow(tool, action.Open, time.Since(picked))); err != nil {
 			return err
 		}
 	}
 }
 
-// handView shows the drawing, with a ring where the person points and an outline
-// around what's there. Those are never part of the drawing.
+// handView shows the drawing, with a ring where the person points, an outline
+// around what's there, and the tools. Those are never part of the drawing.
 type handView struct {
 	canvas        *ink.Canvas
 	window        *surface.Window
+	screen        ink.Rect
 	ring, outline ink.Rect
+	tools         palette
 }
 
-func (v *handView) show(at ink.Point, visible bool, outline ink.Rect, color string) error {
-	ring := ink.Rect{}
+func (v *handView) show(at ink.Point, visible bool, outline ink.Rect, tools palette) error {
+	ring, size := ink.Rect{}, 10.0
+	if tools.tool == gesture.Eraser {
+		size = rubberWidth - 20 // so with what Guide adds, it shows what will be erased
+	}
 	if visible {
-		ring = ink.Rect{X: at.X - 5, Y: at.Y - 5, W: 10, H: 10}
+		ring = ink.Rect{X: at.X - size/2, Y: at.Y - size/2, W: size, H: size}
 	}
 	// Guide draws 10 around what it marks, and its line goes a little beyond.
 	for _, old := range []ink.Rect{v.ring, v.outline, ring, outline} {
@@ -244,11 +256,15 @@ func (v *handView) show(at ink.Point, visible bool, outline ink.Rect, color stri
 			v.canvas.Damage(v.canvas.Pixels(ink.Rect{X: old.X - 14, Y: old.Y - 14, W: old.W + 28, H: old.H + 28}))
 		}
 	}
-	v.ring, v.outline = ring, outline
+	if tools != v.tools {
+		v.canvas.Damage(v.canvas.Pixels(paletteArea(v.screen)))
+	}
+	v.ring, v.outline, v.tools = ring, outline, tools
 	return v.window.Present(v.canvas, func(tile *image.RGBA) {
 		over := ink.New(v.canvas.Logical(tile.Bounds()), v.canvas.Scale)
 		over.Image.Pix = tile.Pix
-		style := ink.Style{Color: color, StrokeWidth: 3}
+		tools.draw(over, v.screen)
+		style := ink.Style{Color: handTools[tools.tool].color, StrokeWidth: 3}
 		if !ring.Empty() {
 			over.Guide(ink.Mark{Kind: ink.Circle, Area: ring, Style: style})
 		}
