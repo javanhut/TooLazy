@@ -14,3 +14,6 @@ tempfile = "3"
 [target.'cfg(target_os="macos")'.dependencies]
 libloading = "0.8"
 nokhwa = {version="0.10",default-features=false,features=["input-avfoundation","decoding"]}
+
+[workspace]
+members = ["ui"]

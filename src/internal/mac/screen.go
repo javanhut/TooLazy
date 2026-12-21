@@ -25,7 +25,7 @@ func Displays() []Display {
 	for index := range displays {
 		from := &raw[index]
 		displays[index] = Display{
-			uint32(from.id), Rect{float64(from.x), float64(from.y), float64(from.w), float64(from.h)},
+			uint32(from.id), Rect{X: float64(from.x), Y: float64(from.y), W: float64(from.w), H: float64(from.h)},
 			float64(from.scale), from.main != 0,
 		}
 	}

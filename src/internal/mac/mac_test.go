@@ -30,20 +30,20 @@ var (
 func init() { runtime.LockOSThread() }
 
 func TestMain(m *testing.M) {
-	marks := []Mark{{Circle, Rect{100, 100, 80, 40}, "Press here", Style{}}, {Arrow, Rect{X: 380, Y: 280}, "", Style{}}}
+	marks := []Mark{{Kind: Circle, Area: Rect{X: 100, Y: 100, W: 80, H: 40}, Label: "Press here", Style: Style{}}, {Kind: Arrow, Area: Rect{X: 380, Y: 280}, Label: "", Style: Style{}}}
 	picture = RenderOverlay(marks, true, 400, 300)
 	offset = RenderOverlay(nil, false, 400, 300)
-	drawn = RenderOverlay([]Mark{{Box, Rect{100, 100, 80, 40}, "", Style{}}, {Line, Rect{X: 300, Y: 200, W: -50, H: 50}, "", Style{}}}, false, 400, 300)
+	drawn = RenderOverlay([]Mark{{Kind: Box, Area: Rect{X: 100, Y: 100, W: 80, H: 40}, Label: "", Style: Style{}}, {Kind: Line, Area: Rect{X: 300, Y: 200, W: -50, H: 50}, Label: "", Style: Style{}}}, false, 400, 300)
 	sketch = RenderOverlay([]Mark{
-		{Box, Rect{30, 30, 140, 60}, "", Style{Color: "#205060", Fill: "#103040", StrokeWidth: 3}},
-		{Text, Rect{X: 48, Y: 42}, "Plan", Style{Color: "#FFFFFF", Background: "transparent", Font: "mono", FontSize: 28}},
-		{Connector, Rect{X: 200, Y: 60, W: 80}, "", Style{Color: "#109070", StrokeWidth: 6}},
-		{Circle, Rect{310, 30, 60, 60}, "", Style{Color: "#109070", Fill: "#109070"}},
-		{Text, Rect{X: 321, Y: 46}, "Go", Style{Color: "#FFFFFF", Background: "transparent", Font: "serif", FontSize: 24}},
+		{Kind: Box, Area: Rect{X: 30, Y: 30, W: 140, H: 60}, Label: "", Style: Style{Color: "#205060", Fill: "#103040", StrokeWidth: 3}},
+		{Kind: Text, Area: Rect{X: 48, Y: 42}, Label: "Plan", Style: Style{Color: "#FFFFFF", Background: "transparent", Font: "mono", FontSize: 28}},
+		{Kind: Connector, Area: Rect{X: 200, Y: 60, W: 80}, Label: "", Style: Style{Color: "#109070", StrokeWidth: 6}},
+		{Kind: Circle, Area: Rect{X: 310, Y: 30, W: 60, H: 60}, Label: "", Style: Style{Color: "#109070", Fill: "#109070"}},
+		{Kind: Text, Area: Rect{X: 321, Y: 46}, Label: "Go", Style: Style{Color: "#FFFFFF", Background: "transparent", Font: "serif", FontSize: 24}},
 	}, false, 400, 120)
-	box := Rect{100, 100, 200, 80}
-	labeled = RenderOverlay([]Mark{{Box, box, "API", Style{Inside: true}}}, false, 400, 300)
-	unlabeled = RenderOverlay([]Mark{{Box, box, "", Style{}}}, false, 400, 300)
+	box := Rect{X: 100, Y: 100, W: 200, H: 80}
+	labeled = RenderOverlay([]Mark{{Kind: Box, Area: box, Label: "API", Style: Style{Inside: true}}}, false, 400, 300)
+	unlabeled = RenderOverlay([]Mark{{Kind: Box, Area: box, Label: "", Style: Style{}}}, false, 400, 300)
 	drawInk()
 	for mood := Asleep; mood <= Paused; mood++ {
 		widgets[mood] = RenderWidget(widgetIn(mood), 1.3, 480, 520)

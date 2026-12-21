@@ -56,7 +56,7 @@ func (r Ref) EnableManualAccessibility() { nativeAxEnableManualAccessibility(r.c
 func (r Ref) Caret() (Point, bool) {
 	var x, y float64
 	ok := nativeCaret(r.c(), &x, &y) != 0
-	return Point{float64(x), float64(y)}, ok
+	return Point{X: float64(x), Y: float64(y)}, ok
 }
 
 // PID is the process an element belongs to, or 0 if unknown.
@@ -68,7 +68,7 @@ func (r Ref) Frame() (Rect, bool) {
 	if nativeAxFrame(r.c(), &x, &y, &w, &h) == 0 {
 		return Rect{}, false
 	}
-	return Rect{float64(x), float64(y), float64(w), float64(h)}, true
+	return Rect{X: float64(x), Y: float64(y), W: float64(w), H: float64(h)}, true
 }
 
 // Control is something that acts when it's clicked.
@@ -113,7 +113,7 @@ func infoFrom(raw *nativeElement) Info {
 		Subrole:  fromHost(&raw.subrole[0]),
 		Label:    fromHost(&raw.label[0]),
 		Value:    fromHost(&raw.value[0]),
-		Frame:    Rect{float64(raw.x), float64(raw.y), float64(raw.w), float64(raw.h)},
+		Frame:    Rect{X: float64(raw.x), Y: float64(raw.y), W: float64(raw.w), H: float64(raw.h)},
 		Enabled:  raw.enabled != 0,
 		Focused:  raw.focused != 0,
 		Selected: raw.selected != 0,

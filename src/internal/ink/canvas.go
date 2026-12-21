@@ -189,10 +189,7 @@ type Layout struct {
 }
 
 func (c *Canvas) Layout(text, name string, size, width float64) Layout {
-	f := regular()
-	if name == "mono" {
-		f = mono()
-	}
+	f := fontNamed(name)
 	if size <= 0 {
 		size = 16
 	}

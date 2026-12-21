@@ -1,4 +1,4 @@
-// The external UI host owns the main loop and provides a borderless bitmap window.
+// The library from ui/ owns the main loop and provides a borderless bitmap window.
 // It copies a patch before returning. Keep the library loaded until process exit.
 use super::*;
 use libloading::Library;

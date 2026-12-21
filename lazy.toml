@@ -48,6 +48,11 @@ run.linux = ["go build -o toolazy ./src/cmd/toolazy"]
 run.darwin = ["go build -o toolazy ./src/cmd/toolazy"]
 run.windows = ["go build -o toolazy.exe ./src/cmd/toolazy"]
 
+[commands.host]
+desc = "Build the native parts (needs Rust) for plain builds and tests to use"
+run.linux = ["sh scripts/build-overlay.sh"]
+run.darwin = ["sh scripts/build-overlay.sh"]
+
 [commands.install]
 desc = "Install TooLazy as an app with its own permissions, and the toolazy command"
 run.darwin = ["sh scripts/install.sh"]
@@ -63,6 +68,7 @@ run.darwin = ["sh menubar/build.sh install"]
 [commands.menubar-test]
 desc = "Test the menu bar app"
 run.darwin = ["cd menubar && go vet ./... && go test -race ./..."]
+dep = ["host"]
 
 [commands.fmt]
 desc = "Format Go source files"
@@ -75,7 +81,7 @@ run = ["go fix ./..."]
 [commands.test]
 desc = "Run Go tests"
 run = ["go test ./..."]
-dep = ["menubar-test"]
+dep = ["host", "menubar-test"]
 [commands.race]
 desc = "Run Go tests with the race detector"
 run = ["go test -race ./..."]

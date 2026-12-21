@@ -9,8 +9,9 @@ import (
 	"unsafe"
 )
 
-// These structs match the external UI host v1 ABI. The host copies all
-// buffers before returning. Strings returned by it use the system allocator.
+// These match the functions and structs in host/ui, so a change here has to be made
+// there too. It copies all buffers before returning. The caller frees the strings it
+// returns.
 var (
 	nativeAsk         func(*byte, *byte, *byte, *byte, *byte) *byte
 	nativeAskSecret   func(*byte, *byte, *byte) *byte
@@ -22,14 +23,19 @@ var (
 var freeHost func(unsafe.Pointer)
 
 func init() {
-	home, err := os.UserHomeDir()
+	program, err := os.Executable()
 	if err != nil {
 		panic(err)
 	}
-	path := filepath.Join(home, "Library", "Application Support", "TooLazy", "Host", "TooLazyUI-v1.dylib")
+	home, _ := os.UserHomeDir()
+	// In its own app, or else where `imlazy host` puts it. See src/internal/nativehost.
+	path := filepath.Join(filepath.Dir(program), "TooLazyUI.dylib")
+	if _, err := os.Stat(path); err != nil {
+		path = filepath.Join(home, "Library", "Application Support", "TooLazy", "Host", "TooLazyUI.dylib")
+	}
 	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if err != nil {
-		panic("Install the external TooLazy UI host v1: " + err.Error())
+		panic("TooLazy's native library is missing. Build it with: sh scripts/build-overlay.sh\n" + err.Error())
 	}
 	purego.RegisterLibFunc(&freeHost, purego.RTLD_DEFAULT, "free")
 	purego.RegisterLibFunc(&nativeAsk, h, "tl_ask")

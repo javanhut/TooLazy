@@ -10,7 +10,7 @@ var drawingTool = Definition{
 			"points": map[string]any{"type": "array", "items": position("Position")},
 			"width":  map[string]any{"type": "number", "description": "Stroke width 0.5–12, eraser 2–80"},
 			"radius": map[string]any{"type": "number"}, "color": stringProp("#RRGGBB"), "text": stringProp("Text to write"),
-			"font": stringProp("system or mono"), "size": map[string]any{"type": "number"},
+			"font": stringProp("system, serif, mono or an installed font name"), "size": map[string]any{"type": "number"},
 		}}},
 		"animate": map[string]any{"type": "boolean", "description": "Move a pen tip while drawing. Default true."},
 		"remove":  map[string]any{"type": "array", "items": stringProp("Name")},

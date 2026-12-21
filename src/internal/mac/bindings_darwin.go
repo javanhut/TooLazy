@@ -4,13 +4,14 @@ package mac
 
 import (
 	"github.com/ebitengine/purego"
-	"os"
-	"path/filepath"
 	"unsafe"
+
+	"toolazy/src/internal/nativehost"
 )
 
-// These structs match the external UI host v1 ABI. The host copies all
-// buffers before returning. Strings returned by it use the system allocator.
+// These match the functions and structs in host/ui, so a change here has to be made
+// there too. It copies all buffers before returning. The caller frees the strings it
+// returns.
 type nativeDisplay struct {
 	id    uint32
 	x     float64
@@ -205,15 +206,7 @@ var (
 var freeHost func(unsafe.Pointer)
 
 func init() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		panic(err)
-	}
-	path := filepath.Join(home, "Library", "Application Support", "TooLazy", "Host", "TooLazyUI-v1.dylib")
-	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		panic("Install the external TooLazy UI host v1: " + err.Error())
-	}
+	h := nativehost.Open()
 	purego.RegisterLibFunc(&freeHost, purego.RTLD_DEFAULT, "free")
 	purego.RegisterLibFunc(&nativePrepare, h, "tl_prepare")
 	purego.RegisterLibFunc(&nativeRun, h, "tl_run")

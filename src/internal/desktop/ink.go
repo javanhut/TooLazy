@@ -25,6 +25,9 @@ func (d *Desktop) Ink(args map[string]any) (tool.Result, error) {
 	}
 	s.Space = d.modelSpace()
 	result, err := s.Apply(args)
+	if clear, _ := args["clear"].(bool); clear && err == nil && d.Cleared != nil {
+		d.Cleared()
+	}
 	if err == nil {
 		if h, ok := d.host.(interface{ InkError() error }); ok {
 			err = h.InkError()

@@ -3,181 +3,299 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strconv"
 	"syscall"
 	"time"
+
 	"toolazy/src/internal/gesture"
 	"toolazy/src/internal/ink"
 	"toolazy/src/internal/surface"
 )
 
+const handHelp = "Camera on. Point to aim, and touch thumb and finger to click. Sweep an open hand right for the pen, left for the pointer, down to undo."
+
+// errNoCamera is when the person or the system doesn't allow the camera.
+var errNoCamera = errors.New("TooLazy may not use the camera. Allow it in System Settings, Privacy & Security, Camera, then turn it on again")
+
+// gestureCommand is `toolazy gestures`: control by hand, without a model.
 func gestureCommand(area ink.Rect, scale float64) {
 	flags := flag.NewFlagSet("gestures", flag.ExitOnError)
 	camera := flags.Uint("camera", 0, "camera index")
 	preview := flags.Bool("preview", false, "show aim and ink without moving or clicking the system pointer")
-	var c gesture.Controller
-	flags.BoolVar(&c.Draw, "draw", false, "start in drawing mode")
-	flags.BoolVar(&c.Unmirrored, "unmirrored", false, "disable selfie mirroring")
-	flags.Float64Var(&c.Margin, "margin", .15, "fraction trimmed from each side of the camera frame (0 to 0.4)")
+	h := hands{area: area, scale: scale, target: target}
+	flags.BoolVar(&h.control.Draw, "draw", false, "start with the pen")
+	flags.BoolVar(&h.control.Unmirrored, "unmirrored", false, "for a camera that doesn't face you")
+	flags.Float64Var(&h.control.Margin, "margin", handMargin, "part of the picture to leave out on each side (0 to 0.4)")
 	flags.Parse(os.Args[2:])
-	if flags.NArg() != 0 || !(c.Margin >= 0 && c.Margin <= .4) || *camera > 65535 {
+	if flags.NArg() != 0 || !(h.control.Margin >= 0 && h.control.Margin <= .4) || *camera > 65535 {
 		flags.Usage()
 		os.Exit(2)
 	}
+	h.camera = *camera
+	h.say = func(text string) { fmt.Fprintln(os.Stderr, text) }
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := gestures(ctx, area, scale, &c, *camera, *preview); err != nil && ctx.Err() == nil {
+	if !*preview {
+		h.pointer = func(area ink.Rect) (func(ink.Point, bool) error, func(), error) { return openPointer(ctx, area) }
+	}
+	if err := h.run(ctx); err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-type sample struct {
-	img *image.RGBA
-	at  time.Time
-	err error
+// handMargin leaves room at the edges, so the hand stays in the picture while it
+// points at the edge of the screen.
+const handMargin = 0.15
+
+// hands lets the person point, click and draw in front of the camera. Pictures
+// are looked at in memory here and then dropped.
+type hands struct {
+	area    ink.Rect // empty for the whole output of the host
+	scale   float64
+	camera  uint
+	control gesture.Controller
+
+	// pointer opens the system pointer: what it returns moves it, and clicks. Nil
+	// leaves the pointer alone.
+	pointer func(ink.Rect) (move func(ink.Point, bool) error, close func(), err error)
+	// target is what a click at a point would hit, to outline it.
+	target func(ink.Point) ink.Rect
+	// busy is whether to keep off, such as while TooLazy itself acts or asks
+	// something. aimed hears where the person points. Both may be nil.
+	busy  func() bool
+	aimed func(ink.Point)
+	say   func(string)
+	// clear takes a request to wipe what was drawn by hand.
+	clear chan struct{}
+	// locate finds the hand in a picture. Nil for the real tracker.
+	locate func(*image.RGBA) (gesture.Hand, bool)
 }
 
-func gestures(ctx context.Context, area ink.Rect, scale float64, c *gesture.Controller, index uint, preview bool) error {
-	detector, err := gesture.NewTracker()
-	if err != nil {
-		return err
-	}
+// shot is a picture and when it came.
+type shot struct {
+	picture *image.RGBA
+	at      time.Time
+	err     error
+}
 
-	window, err := surface.Open(area, scale, -1)
+// canvasOnly paints without showing it: the loop does that once per picture.
+type canvasOnly struct{ *ink.Canvas }
+
+func (c canvasOnly) DrawInk(op ink.Op, clip ink.Rect) ink.Rect { return c.Paint(op, clip) }
+func (c canvasOnly) ClearInk(area ink.Rect) {
+	if area.Empty() {
+		area = c.Area
+	}
+	c.Paint(ink.Op{Kind: ink.Erase, Area: area}, ink.Rect{})
+}
+func (canvasOnly) ShowNib(bool, ink.Point, string) {}
+
+const (
+	pointerColor, penColor = "#00C5FF", "#FF7030"
+	penWidth               = 2.5
+	// stale is how old a picture may be and still do something.
+	stale = 200 * time.Millisecond
+)
+
+// run goes on until the context ends or the camera does.
+func (h *hands) run(ctx context.Context) error {
+	if h.locate == nil {
+		tracker, err := gesture.NewTracker()
+		if err != nil {
+			return err
+		}
+		h.locate = tracker.Locate
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	window, err := surface.Open(h.area, h.scale, -1)
 	if err != nil {
 		return err
 	}
 	defer window.Close()
-	if area.Empty() {
-		area = ink.Rect{W: float64(window.Width) / scale, H: float64(window.Height) / scale}
+	if h.area.Empty() {
+		h.area = ink.Rect{W: float64(window.Width) / h.scale, H: float64(window.Height) / h.scale}
 	}
 	var move func(ink.Point, bool) error
-	if !preview {
-		var closeHost func()
-		move, closeHost, err = openPointer(ctx, area)
+	if h.pointer != nil {
+		opened, closePointer, err := h.pointer(h.area)
 		if err != nil {
 			return err
 		}
-		defer closeHost()
+		defer closePointer()
+		move = opened
 	}
-	camera := exec.CommandContext(ctx, surface.HostPath(), "camera", strconv.FormatUint(uint64(index), 10))
-	camera.Stderr = os.Stderr
-	out, err := camera.StdoutPipe()
+	shots, wait, err := openCamera(ctx, h.camera)
 	if err != nil {
 		return err
 	}
-	if err = camera.Start(); err != nil {
-		return err
+	defer func() { stop(); wait() }()
+
+	canvas := ink.New(h.area, h.scale)
+	scene := &ink.Scene{Bounds: h.area, Space: h.area, Host: canvasOnly{canvas}}
+	view := handView{canvas: canvas, window: window}
+	quiet := time.NewTicker(250 * time.Millisecond)
+	defer quiet.Stop()
+	started := false
+	var latest, checked time.Time
+	var outlined ink.Rect
+	for {
+		var action gesture.Action
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-h.clear:
+			scene.Clear()
+		case <-quiet.C:
+			if time.Since(latest) < stale {
+				continue
+			}
+			h.control.Reset()
+		case got := <-shots:
+			if got.err != nil {
+				return got.err
+			}
+			if !started {
+				started = true
+				h.say(handHelp)
+			}
+			latest = got.at
+			if h.busy != nil && h.busy() {
+				h.control.Reset()
+				break
+			}
+			hand, ok := h.locate(got.picture)
+			switch {
+			case time.Since(got.at) >= stale:
+				h.control.Reset()
+			case ok:
+				action = h.control.Update(hand, got.picture.Rect.Dx(), got.picture.Rect.Dy(), got.at)
+			default:
+				action = h.control.Missing(got.at)
+			}
+			// It may have become busy while this picture was looked at.
+			if h.busy != nil && h.busy() {
+				action = gesture.Action{}
+			}
+		}
+
+		at := ink.Point{X: h.area.X + action.Aim.X*(h.area.W-1), Y: h.area.Y + action.Aim.Y*(h.area.H-1)}
+		color, outline := pointerColor, ink.Rect{}
+		if h.control.Draw {
+			color = penColor
+		}
+		if action.Undo {
+			scene.Undo()
+		}
+		if action.Visible {
+			if h.aimed != nil {
+				h.aimed(at)
+			}
+			switch {
+			case action.Ink:
+				scene.Stroke(at, penWidth, color, !action.Continue)
+			case !h.control.Draw:
+				if move != nil {
+					if err := move(at, action.Click); err != nil {
+						return err
+					}
+				}
+				if h.target != nil && time.Since(checked) > 150*time.Millisecond {
+					outlined, checked = h.target(at), time.Now()
+				}
+				if outlined.Contains(at) {
+					outline = outlined
+				}
+			}
+		}
+		if err := view.show(at, action.Visible, outline, color); err != nil {
+			return err
+		}
 	}
-	defer func() { camera.Process.Kill(); camera.Wait() }()
-	fmt.Fprintln(os.Stderr, "Point to aim, pinch to click or draw. Open palm pauses. Swipe right for ink, left for pointer. Ctrl-C stops capture.")
-	// Only the newest frame may drive input. Never replay a backlog of clicks.
-	frames := make(chan sample, 1)
+}
+
+// handView shows the drawing, with a ring where the person points and an outline
+// around what's there. Those are never part of the drawing.
+type handView struct {
+	canvas        *ink.Canvas
+	window        *surface.Window
+	ring, outline ink.Rect
+}
+
+func (v *handView) show(at ink.Point, visible bool, outline ink.Rect, color string) error {
+	ring := ink.Rect{}
+	if visible {
+		ring = ink.Rect{X: at.X - 5, Y: at.Y - 5, W: 10, H: 10}
+	}
+	// Guide draws 10 around what it marks, and its line goes a little beyond.
+	for _, old := range []ink.Rect{v.ring, v.outline, ring, outline} {
+		if !old.Empty() {
+			v.canvas.Damage(v.canvas.Pixels(ink.Rect{X: old.X - 14, Y: old.Y - 14, W: old.W + 28, H: old.H + 28}))
+		}
+	}
+	v.ring, v.outline = ring, outline
+	return v.window.Present(v.canvas, func(tile *image.RGBA) {
+		over := ink.New(v.canvas.Logical(tile.Bounds()), v.canvas.Scale)
+		over.Image.Pix = tile.Pix
+		style := ink.Style{Color: color, StrokeWidth: 3}
+		if !ring.Empty() {
+			over.Guide(ink.Mark{Kind: ink.Circle, Area: ring, Style: style})
+		}
+		if !outline.Empty() {
+			over.Guide(ink.Mark{Kind: ink.Box, Area: outline, Style: style})
+		}
+	})
+}
+
+// openCamera has the host turn on the camera, which asks for permission the first
+// time. Only the newest picture is kept, so a delay never replays old gestures.
+func openCamera(ctx context.Context, index uint) (<-chan shot, func(), error) {
+	command := exec.CommandContext(ctx, surface.HostPath(), "camera", strconv.FormatUint(uint64(index), 10))
+	command.Stderr = os.Stderr
+	out, err := command.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := command.Start(); err != nil {
+		return nil, nil, fmt.Errorf("start the camera host: %w", err)
+	}
+	shots, done := make(chan shot, 1), make(chan struct{})
 	go func() {
+		defer close(done)
+		reader := bufio.NewReaderSize(out, 1<<20)
 		for {
-			img, err := gesture.ReadFrame(out)
+			picture, err := gesture.ReadFrame(reader)
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					command.Process.Kill() // it isn't making sense
+				}
+				var exit *exec.ExitError
+				if ended := command.Wait(); errors.As(ended, &exit) && exit.ExitCode() == 3 {
+					err = errNoCamera
+				} else {
+					err = errors.New("the camera stopped. If it never started, check that it's connected, and rebuild the host with scripts/build-overlay.sh")
+				}
+			}
 			select {
-			case <-frames:
+			case <-shots:
 			default:
 			}
-			frames <- sample{img, time.Now(), err}
+			shots <- shot{picture, time.Now(), err}
 			if err != nil {
 				return
 			}
 		}
 	}()
-	canvas := ink.New(area, scale)
-	var oldRing, oldTarget ink.Rect
-	var last ink.Point
-	var checked time.Time
-	timeout := time.NewTicker(250 * time.Millisecond)
-	defer timeout.Stop()
-	var received time.Time
-	for {
-		var a gesture.Action
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-timeout.C:
-			if time.Since(received) < 250*time.Millisecond {
-				continue
-			}
-			c.Reset()
-		case f := <-frames:
-			if f.err != nil {
-				return fmt.Errorf("camera stopped: %w", f.err)
-			}
-			received = f.at
-			h, ok := gesture.Locate(detector, f.img)
-			if ok && time.Since(f.at) < 200*time.Millisecond {
-				a = c.Update(h, f.img.Rect.Dx(), f.img.Rect.Dy(), f.at)
-			} else {
-				c.Reset()
-			}
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		pos := ink.Point{X: area.X + a.Aim.X*(area.W-1), Y: area.Y + a.Aim.Y*(area.H-1)}
-		color := "#00C5FF"
-		if c.Draw {
-			color = "#FF7030"
-		}
-		ring, box := ink.Rect{}, ink.Rect{}
-		if a.Visible {
-			ring = ink.Rect{X: pos.X - 13, Y: pos.Y - 13, W: 26, H: 26}
-			if a.Ink {
-				points := []ink.Point{pos}
-				if a.Continue {
-					points = []ink.Point{last, pos}
-				}
-				canvas.Paint(ink.Op{Kind: ink.Stroke, Points: points, Width: 4, Color: color}, ink.Rect{})
-			} else if !c.Draw {
-				if move != nil {
-					if err = move(pos, a.Click); err != nil {
-						return err
-					}
-				}
-				if time.Since(checked) > 150*time.Millisecond {
-					box = target(pos)
-					checked = time.Now()
-				} else if oldTarget.Contains(pos) {
-					box = oldTarget
-				}
-			}
-			last = pos
-		}
-		for _, r := range []ink.Rect{oldRing, oldTarget, ring, box} {
-			if !r.Empty() {
-				r.X -= 4
-				r.Y -= 4
-				r.W += 8
-				r.H += 8
-				canvas.Damage(canvas.Pixels(r))
-			}
-		}
-		oldRing, oldTarget = ring, box
-		err = window.Present(canvas, func(tile *image.RGBA) {
-			pen := ink.New(canvas.Logical(tile.Bounds()), scale)
-			pen.Image.Pix = tile.Pix
-			style := ink.Style{Color: color, StrokeWidth: 3}
-			if !ring.Empty() {
-				pen.Guide(ink.Mark{Kind: ink.Circle, Area: ring, Style: style})
-			}
-			if !box.Empty() {
-				pen.Guide(ink.Mark{Kind: ink.Box, Area: box, Style: style})
-			}
-		})
-		if err != nil {
-			return err
-		}
-	}
+	return shots, func() { <-done }, nil
 }

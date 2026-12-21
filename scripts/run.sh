@@ -24,6 +24,7 @@ plutil -replace CFBundleVersion -string "$version" "$plist"
 
 if [ -f "$app/$bin" ] && cmp -s "$plist" "$app/Contents/Info.plist" &&
     cmp -s "$app/$bin-overlay" "$next/$bin-overlay" &&
+    cmp -s "$app/Contents/MacOS/TooLazyUI.dylib" "$next/Contents/MacOS/TooLazyUI.dylib" &&
     [ "$(go tool buildid "$app/$bin")" = "$(go tool buildid "$next/$bin")" ] &&
     [ "$(cat .build/dev-signer 2>/dev/null || true)" = "$identity" ] &&
     codesign --verify --strict "$app" 2>/dev/null; then

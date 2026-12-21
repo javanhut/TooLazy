@@ -1,0 +1,28 @@
+[package]
+name = "toolazy-ui"
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+# The library that TooLazy loads for everything it does through macOS. The bindings call
+# macOS from Rust; there is no Objective-C source.
+[lib]
+name = "toolazy_ui"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os="macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-av-foundation = "0.3"
+objc2-avf-audio = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
+objc2-screen-capture-kit = "0.3"
+objc2-vision = "0.3"

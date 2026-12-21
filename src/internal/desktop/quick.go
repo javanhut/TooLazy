@@ -170,7 +170,7 @@ func (d *Desktop) Quick(text string) (report string, done bool, err error) {
 		if err == nil && len(d.ink) > 0 {
 			_, err = d.Ink(map[string]any{"clear": true})
 		}
-		if err == nil && d.Cleared != nil {
+		if d.Cleared != nil {
 			d.Cleared()
 		}
 		return result.Text, true, err

@@ -12,9 +12,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"time"
 	"toolazy/src/internal/ink"
+	"toolazy/src/internal/nativehost"
 )
 
 type Window struct {
@@ -28,11 +28,7 @@ type Window struct {
 func HostPath() string {
 	path := os.Getenv("TOOLAZY_OVERLAY_HOST")
 	if path == "" {
-		exe, _ := os.Executable()
-		path = filepath.Join(filepath.Dir(exe), "toolazy-overlay")
-		if _, err := os.Stat(path); err != nil {
-			path = defaultHost()
-		}
+		path = nativehost.Find("toolazy-overlay")
 	}
 	return path
 }

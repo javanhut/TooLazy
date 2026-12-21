@@ -7,7 +7,6 @@ import (
 	"math"
 	"strings"
 
-	"toolazy/src/internal/mac"
 	"toolazy/src/internal/phrase"
 )
 

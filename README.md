@@ -157,6 +157,16 @@ Plain commands run at once, without a model, spoken or typed: "open Safari", "sw
 
 It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. It starts at the top of the screen, in the middle, with answers below it. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on, and an answer moves to the bottom. An orange pointer with a paw marks the focused area during screen reads, follows the caret in supported text fields and shows a ring on clicks. It fades after three seconds. Reading and typing leave your mouse in place.
 
+Say “make your text bigger”, or ask for another font or color, to change its captions. It remembers that until you ask for the usual look.
+
+### Control by hand
+
+Say “turn on the camera”, or start with `toolazy run --camera`. Point with your index finger to move the pointer, and touch thumb and finger to click. Sweep an open hand to the right to draw, and to the left to go back. Point at something and say “click this”. The camera stays off until you ask, pictures never leave your computer, and no model can turn it on. `toolazy gestures` does the same without a model, also on Linux. [More about it](docs/GESTURES.md).
+
+### CAPTCHAs
+
+TooLazy never solves or clicks a CAPTCHA. It shows you where it is, and goes on by itself once you've done it. If you can't use a mouse, say “open Voice Control”: with that on, “show grid” and a number click for you.
+
 ### Drawing
 
 Ask TooLazy to sketch over the current display. You can click through the drawing to keep working in the app underneath. Try these requests in order.
@@ -166,6 +176,8 @@ Ask TooLazy to sketch over the current display. You can click through the drawin
 3. “Clear the drawings.”
 
 Drawings last 10 seconds by default and up to 10 minutes. A movable note stays until you close or replace it. These styles apply to drawings and notes. The sloth’s reply banner keeps its usual appearance.
+
+For a drawing that stays until you clear it, ask for ink: thin pen strokes, shapes and text that add up, and can be erased or replaced one at a time. That's the `ink` tool. For guides, diagrams and mockups there is `show`: give parts a `name` to change, move or remove them later, `link` boxes by name with arrows, and use `place` to sketch beside a control or over it.
 
 The `show` tool draws shapes in order. Set `append` to true to add to the current sketch. An empty `shapes` array clears everything. Adding new notes replaces existing notes.
 
@@ -183,7 +195,7 @@ The `show` tool draws shapes in order. Set `append` to true to add to the curren
 Most models can't take live video, so the engine does the watching:
 
 - It captures the screen continuously, so it knows the moment an app has finished reacting instead of sleeping for a fixed time. Without Screen Recording it does have to wait for a fixed time.
-- One model call can run many steps, and the reply already contains the updated screen.
+- One model call can run many steps, and the reply already contains the updated screen. A picture comes along only when the list says too little.
 - The interface is sent as a numbered list from the accessibility system. Models click `[12]` instead of guessing pixels, and models without vision work too.
 
 ## How it stays right
@@ -232,6 +244,7 @@ The source is in `src/`:
 - `src/cmd/toolazy` is the command.
 - `src/internal/desktop` is the engine. Its approval rules are in `risk.go`.
 - `src/internal/mac` is everything that talks to macOS.
+- `host` has the native parts, in Rust: calls to macOS, transparent windows and the camera.
 - The other packages in `src/internal` do one thing each, such as `agent`, `provider`, `session`, `voice` and `mcp`.
 
 The [development guide](docs/DEVELOPMENT.md) describes every package, and where tests go.

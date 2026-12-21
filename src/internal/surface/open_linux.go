@@ -8,7 +8,6 @@ import (
 	"toolazy/src/internal/ink"
 )
 
-func defaultHost() string { return "toolazy-overlay" }
 func Backend() string {
 	backend := os.Getenv("TOOLAZY_BACKEND")
 	if backend == "" {

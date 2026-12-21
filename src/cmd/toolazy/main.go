@@ -70,6 +70,8 @@ With run
   --voice            Listen and show answers on the screen. With doctor:
                      include Microphone permission
   --speak            Also speak answers aloud with Phonon
+  --camera           Point, click and draw with your hand in front of the camera.
+                     You can also say "turn on the camera", or off
   --metrics FILE     Add a line of JSON about speed and outcome per task
 
 ` + "`run` sends the key in TOOLAZY_API_KEY, if set, to the model server. For Claude,\n" +
@@ -88,6 +90,7 @@ type command struct {
 	direct   bool
 	voice    bool
 	speak    bool
+	camera   bool
 	noWidget bool
 	metrics  string
 	request  bool
@@ -157,6 +160,8 @@ func parseCommand(arguments []string) (command, error) {
 			parsed.direct = true
 		case "--voice":
 			parsed.voice = true
+		case "--camera":
+			parsed.camera = true
 		case "--metrics":
 			parsed.metrics = value
 		case "--request":
@@ -184,8 +189,8 @@ func parseCommand(arguments []string) (command, error) {
 	if parsed.direct && parsed.name != "run" {
 		return parsed, notice.Errorf("--direct only works with run")
 	}
-	if parsed.name != "run" && (parsed.speak || parsed.local || parsed.effort != "" || parsed.metrics != "" || (parsed.voice && parsed.name != "doctor")) {
-		return parsed, notice.Errorf("--voice, --speak, --local, --effort and --metrics only work with run")
+	if parsed.name != "run" && (parsed.speak || parsed.camera || parsed.local || parsed.effort != "" || parsed.metrics != "" || (parsed.voice && parsed.name != "doctor")) {
+		return parsed, notice.Errorf("--voice, --speak, --camera, --local, --effort and --metrics only work with run")
 	}
 	return parsed, nil
 }
@@ -527,6 +532,8 @@ func runTasks(parsed command) error {
 	voice := &voice.Voice{Ear: audio, Mouth: audio, Session: control, AloudAlways: parsed.speak, OnScreenOnly: !parsed.speak}
 	sloth := &avatar.Avatar{Session: control, Voice: voice, Apply: styleCaptions}
 	voice.Caption = sloth.Caption
+	byHand := &handSwitch{display: parsed.options.Display, control: control, say: voice.Say}
+	control.Local = byHand.asked
 	if kept != "" {
 		look, err := avatar.LoadLook(kept)
 		if err == nil {
@@ -606,6 +613,11 @@ func runTasks(parsed command) error {
 	}
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
 	engine.Tell = voice.Say
+	byHand.attach(engine)
+	defer byHand.off()
+	if parsed.camera {
+		byHand.on()
+	}
 	if !parsed.noWidget {
 		engine.Reading = func(text string) { notice.Logf("%s", text) }
 	}
@@ -615,7 +627,7 @@ func runTasks(parsed command) error {
 		}
 		return desktop.CallTool(engine, name, arguments)
 	})
-	worker.Session, worker.Speaker, worker.Situation = control, voice, engine.OpenApps
+	worker.Session, worker.Speaker, worker.Situation = control, voice, engine.Situation
 	if parsed.task != "" {
 		control.Add(parsed.task)
 		control.Close() // only this, and what's said or added meanwhile
