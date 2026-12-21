@@ -28,10 +28,20 @@
         NSString *kind = mark[@"kind"];
         NSString *label = mark[@"label"];
         double x = [mark[@"x"] doubleValue] - self.origin.x, y = [mark[@"y"] doubleValue] - self.origin.y;
-        if ([kind isEqualToString:@"circle"]) {
-            double w = [mark[@"w"] doubleValue], h = [mark[@"h"] doubleValue];
+        double w = [mark[@"w"] doubleValue], h = [mark[@"h"] doubleValue];
+        if ([kind isEqualToString:@"line"]) {
+            NSBezierPath *path = [NSBezierPath bezierPath];
+            [path moveToPoint:NSMakePoint(x, y)];
+            [path lineToPoint:NSMakePoint(x + w, y + h)];
+            path.lineWidth = 4;
+            path.lineCapStyle = NSLineCapStyleRound;  // so pieces of a curve join up
+            [path stroke];
+            [self caption:label at:NSMakePoint(x, y + 12)];
+        } else if ([kind isEqualToString:@"circle"] || [kind isEqualToString:@"box"]) {
             NSRect rect = NSInsetRect(NSMakeRect(x, y, w, h), -10, -10);
-            NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:rect];
+            NSBezierPath *ring = [kind isEqualToString:@"box"]
+                                     ? [NSBezierPath bezierPathWithRoundedRect:rect xRadius:6 yRadius:6]
+                                     : [NSBezierPath bezierPathWithOvalInRect:rect];
             ring.lineWidth = 4;
             [ring stroke];
             [self caption:label at:NSMakePoint(x, y + h + 22)];  // clear of the ring
@@ -154,9 +164,10 @@ void tl_overlay_place(double x, double y, double w, double h) {
 
 // Copies marks, labels included, because the caller's memory is only borrowed.
 static NSMutableArray *copy_marks(const tl_mark *marks, int count) {
+    NSArray<NSString *> *kinds = @[ @"circle", @"arrow", @"text", @"box", @"line" ];
     NSMutableArray *copied = [[NSMutableArray alloc] init];
     for (int index = 0; index < count; index++) @autoreleasepool {
-        NSString *kind = marks[index].kind == 0 ? @"circle" : marks[index].kind == 1 ? @"arrow" : @"text";
+        NSString *kind = kinds[(NSUInteger)marks[index].kind];
         NSString *label = marks[index].label == NULL ? @"" : [NSString stringWithUTF8String:marks[index].label];
         [copied addObject:@{
             @"kind" : kind, @"x" : @(marks[index].x), @"y" : @(marks[index].y),

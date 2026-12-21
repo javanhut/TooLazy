@@ -50,6 +50,13 @@ func BecomeItself() {
 	}
 }
 
+// Opened is whether the person opened the app itself, as from Finder or Spotlight,
+// instead of running a command. There's no terminal then to read from or write to.
+func Opened() bool {
+	path, err := os.Executable()
+	return err == nil && len(os.Args) == 1 && os.Getppid() == 1 && insideApp(path)
+}
+
 func insideApp(path string) bool {
 	return strings.HasSuffix(filepath.Dir(path), ".app/Contents/MacOS")
 }

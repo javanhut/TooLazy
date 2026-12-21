@@ -28,9 +28,12 @@ const (
 	Circle MarkKind = iota
 	Arrow
 	Text
+	Box
+	Line
 )
 
-// Mark is one shape. Only a circle uses the size of its area.
+// Mark is one shape. Only circles and boxes use the size of their area. A line
+// goes from its corner to the opposite one, so its size can be negative.
 type Mark struct {
 	Kind  MarkKind
 	Area  Rect

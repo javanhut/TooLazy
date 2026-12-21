@@ -19,6 +19,7 @@ import (
 	"toolazy/src/internal/phrase"
 	"toolazy/src/internal/session"
 	"toolazy/src/internal/tool"
+	"toolazy/src/internal/wire"
 )
 
 // Options are the limits and preferences given on the command line.
@@ -76,6 +77,13 @@ type observation struct {
 
 func New(options Options, on host, session *session.Session) *Desktop {
 	return &Desktop{options: options, host: on, session: session, marks: &marker{host: on}, trusted: map[string]bool{}}
+}
+
+// Serve goes on for another model, which hasn't seen anything yet. images and grid
+// are as in Options. Call it between tasks.
+func (d *Desktop) Serve(images, grid bool) {
+	d.options.Images, d.options.Grid = images, grid
+	d.last, d.refused = observation{number: d.last.number}, nil
 }
 
 // MARK: Tools
@@ -241,6 +249,14 @@ func (d *Desktop) Show(shapes []any, seconds float64) (tool.Result, error) {
 		if !ok {
 			return abandon(notice.Errorf("shapes must be an array of objects"))
 		}
+		if shape["shape"] == "line" {
+			line, err := d.line(shape)
+			if err != nil {
+				return abandon(err)
+			}
+			pins = append(pins, line...)
+			continue
+		}
 		pin, err := d.mark(shape)
 		if err != nil {
 			return abandon(err)
@@ -251,7 +267,7 @@ func (d *Desktop) Show(shapes []any, seconds float64) (tool.Result, error) {
 			pins = append(pins, pin)
 		}
 	}
-	d.marks.put(pins, time.Now().Add(time.Duration(min(max(seconds, 1), 600)*float64(time.Second))))
+	d.marks.put(pins, time.Now().Add(time.Duration(min(max(seconds, 10), 600)*float64(time.Second))))
 	d.host.ShowNotes(notes)
 	if len(shapes) == 0 {
 		return tool.Result{Text: "Cleared."}, nil
@@ -259,23 +275,91 @@ func (d *Desktop) Show(shapes []any, seconds float64) (tool.Result, error) {
 	return tool.Result{Text: "Shown to the user."}, nil
 }
 
+// maxPoints is how many points a line can have.
+const maxPoints = 500
+
+// line is a line through points, as a mark for each piece.
+func (d *Desktop) line(shape map[string]any) ([]pinned, error) {
+	list, _ := shape["points"].([]any)
+	if len(list) < 2 || len(list) > maxPoints {
+		return nil, notice.Errorf("A line needs points: 2 to %d pairs, such as [[100,100],[200,150]].", maxPoints)
+	}
+	var pins []pinned
+	var last mac.Point
+	for index, item := range list {
+		x, y, ok := parsePair(item)
+		if !ok {
+			return nil, notice.Errorf("Each of a line's points must be a pair of numbers, such as [100,200].")
+		}
+		point := d.within(x, y)
+		if index > 0 {
+			pins = append(pins, pinned{mark: mac.Mark{Kind: mac.Line, Area: mac.Rect{X: last.X, Y: last.Y, W: point.X - last.X, H: point.Y - last.Y}}})
+		}
+		last = point
+	}
+	label := captionOf(shape)
+	pins[0].mark.Label = phrase.Clipped(label, 300)
+	return pins, nil
+}
+
+// captionOf is what a shape says. They were once called its label.
+func captionOf(shape map[string]any) string {
+	said, ok := shape["words"].(string)
+	if !ok {
+		said, _ = shape["label"].(string)
+	}
+	return said
+}
+
+// within is where a position of the model's is on the screen, or the nearest point
+// to it that is. A drawing may touch the edges, unlike a click.
+func (d *Desktop) within(x, y float64) mac.Point {
+	space := d.modelSpace()
+	return convert(mac.Point{X: min(max(x, 0), space.W), Y: min(max(y, 0), space.H)}, space, d.screen.Bounds)
+}
+
 func (d *Desktop) mark(shape map[string]any) (pinned, error) {
-	target, err := parseTarget(shape, "id", "x", "y")
+	target, err := parseTarget(shape, "id", "at", "x", "y")
 	if err != nil {
-		return pinned{}, notice.Errorf("Each shape needs an id, or x and y.")
+		return pinned{}, notice.Errorf("Each shape except a line needs an id, or at as [x,y].")
 	}
 	at, err := d.locate(target)
 	if err != nil {
 		return pinned{}, err
 	}
-	label, _ := shape["label"].(string)
+	if kind := shape["shape"]; at.element == nil && d.last.app.PID == 0 && (kind == "arrow" || kind == "circle" && shape["size"] == nil) {
+		// It points at something, so a position would be a guess.
+		return pinned{}, notice.Errorf("You haven't looked at the screen yet. Call see, then give the id of what you mean.")
+	}
+	label := captionOf(shape)
 	pin := pinned{mark: mac.Mark{Area: mac.Rect{X: at.point.X, Y: at.point.Y}, Label: phrase.Clipped(label, 300)}}
 	switch shape["shape"] {
 	case "circle":
 		pin.mark.Kind = mac.Circle
-		pin.mark.Area = mac.Rect{X: at.point.X - 24, Y: at.point.Y - 24, W: 48, H: 48}
+		size := 48.0
+		if wanted, ok := wire.Number(shape["size"]); ok && wanted > 0 {
+			// It's drawn 10 points outside its area, to stay clear of an element.
+			size = wanted*d.screen.Bounds.W/d.modelSpace().W - 20
+		}
+		pin.mark.Area = mac.Rect{X: at.point.X - size/2, Y: at.point.Y - size/2, W: size, H: size}
 		if at.element != nil {
 			pin.mark.Area = at.frame
+		}
+	case "box":
+		pin.mark.Kind = mac.Box
+		if at.element != nil {
+			pin.mark.Area = at.frame
+			break
+		}
+		to, err := parseTarget(shape, "", "to", "to_x", "to_y")
+		if err != nil {
+			return pinned{}, notice.Errorf("A box needs an id, or two opposite corners: at and to, each as [x,y].")
+		}
+		corner := d.within(to.X, to.Y)
+		left, top := min(at.point.X, corner.X), min(at.point.Y, corner.Y)
+		pin.mark.Area = mac.Rect{
+			X: left + 10, Y: top + 10, // drawn 10 points outside, like a circle
+			W: max(at.point.X, corner.X) - left - 20, H: max(at.point.Y, corner.Y) - top - 20,
 		}
 	case "arrow":
 		pin.mark.Kind = mac.Arrow
@@ -283,7 +367,7 @@ func (d *Desktop) mark(shape map[string]any) (pinned, error) {
 		pin.mark.Kind = mac.Text
 	case "note":
 		if label == "" {
-			return pinned{}, notice.Errorf("A note needs a label, which is its text.")
+			return pinned{}, notice.Errorf("A note needs words.")
 		}
 		pin.mark.Kind = mac.Text
 		if at.element != nil { // beside it, so it can still be read
@@ -291,14 +375,14 @@ func (d *Desktop) mark(shape map[string]any) (pinned, error) {
 		}
 		return pin, nil
 	default:
-		return pinned{}, notice.Errorf("shape must be circle, arrow, text or note")
+		return pinned{}, notice.Errorf("shape must be circle, box, line, arrow, text or note")
 	}
 	if at.element == nil {
 		return pin, nil
 	}
 	if subject, ok := d.host.Track(target.ID); ok {
 		pin.subject = subject
-		if pin.frame, ok = subject.Frame(); ok && pin.mark.Kind == mac.Circle {
+		if pin.frame, ok = subject.Frame(); ok && (pin.mark.Kind == mac.Circle || pin.mark.Kind == mac.Box) {
 			pin.mark.Area = pin.frame
 		}
 	}

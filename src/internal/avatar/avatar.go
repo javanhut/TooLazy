@@ -2,6 +2,7 @@
 package avatar
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -23,16 +24,22 @@ type Avatar struct {
 	until   time.Time
 }
 
-// Caption shows a text beside it for long enough to read.
+// Caption shows a text in the middle of the screen for long enough to read.
 func (a *Avatar) Caption(text string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	text = phrase.OneLine(text)
-	// Keep the newest words visible while an answer streams.
-	if runes := []rune(text); len(runes) > 500 {
-		text = "…" + string(runes[len(runes)-499:])
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if line = phrase.OneLine(line); line != "" {
+			lines = append(lines, line)
+		}
 	}
-	a.caption, a.until = text, time.Now().Add(2*time.Second+min(22*time.Second, time.Duration(len([]rune(text)))*60*time.Millisecond))
+	text = strings.Join(lines, "\n")
+	// Keep the newest words visible while an answer streams.
+	if runes := []rune(text); len(runes) > 1000 {
+		text = "…" + string(runes[len(runes)-999:])
+	}
+	a.caption, a.until = text, time.Now().Add(2*time.Second+min(40*time.Second, time.Duration(len([]rune(text)))*60*time.Millisecond))
 }
 
 // widget is what it looks like now.

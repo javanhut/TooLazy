@@ -36,7 +36,7 @@ func NewOpenAI(base, model, key, effort string, calls *int) *openAIChat {
 	}
 	return &openAIChat{
 		server: server, model: model, effort: effort,
-		messages: []map[string]any{{"role": "system", "content": tool.Instructions}},
+		messages: []map[string]any{{"role": "system", "content": tool.Instructions + tool.OnScreen}},
 	}
 }
 
@@ -127,6 +127,7 @@ func (c *openAIChat) Reply(ctx context.Context, heard func(string)) (Turn, error
 	c.add(message) // verbatim: some servers need their extra fields back
 	reply := Turn{}
 	reply.Text, _ = message["content"].(string)
+	reply.Text = withoutThinking(reply.Text)
 	calls, _ := message["tool_calls"].([]any)
 	for _, item := range calls {
 		call, _ := item.(map[string]any)
@@ -188,10 +189,25 @@ func wholeReply(body io.Reader, heard func(string)) (map[string]any, error) {
 	if choice["finish_reason"] == "length" && message["tool_calls"] == nil {
 		return nil, errTruncated
 	}
-	if text, _ := message["content"].(string); text != "" {
-		heard(text)
+	if text, _ := message["content"].(string); withoutThinking(text) != "" {
+		heard(withoutThinking(text))
 	}
 	return message, nil
+}
+
+// withoutThinking is a reply, or what there is of it so far, without the thinking
+// that some servers leave at its start instead of sending it separately.
+func withoutThinking(text string) string {
+	const open, end = "<think>", "</think>"
+	start := strings.TrimSpace(text)
+	if start != "" && strings.HasPrefix(open, start) {
+		return "" // may become the mark
+	}
+	if !strings.HasPrefix(start, open) {
+		return text
+	}
+	_, answer, _ := strings.Cut(start, end)
+	return strings.TrimLeft(answer, " \n")
 }
 
 var errFiltered = notice.Errorf("The model server's content filter ended the reply. Nothing was run.")
@@ -208,7 +224,7 @@ func firstChoice(reply map[string]any) map[string]any {
 // readDeltas puts a streamed message together.
 func readDeltas(body io.Reader, heard func(string)) (map[string]any, error) {
 	message := map[string]any{"role": "assistant"}
-	finish := ""
+	finish, passed := "", 0
 	err := readEvents(body, func(event map[string]any) (bool, error) {
 		if problem := event["error"]; problem != nil {
 			data, _ := wire.Encode(problem)
@@ -220,8 +236,12 @@ func readDeltas(body io.Reader, heard func(string)) (map[string]any, error) {
 		}
 		delta, _ := choice["delta"].(map[string]any)
 		merge(message, delta)
-		if text, _ := delta["content"].(string); text != "" {
-			heard(text)
+		if piece, _ := delta["content"].(string); piece != "" {
+			text, _ := message["content"].(string)
+			if text = withoutThinking(text); len(text) > passed {
+				heard(text[passed:])
+				passed = len(text)
+			}
 		}
 		return false, nil
 	})

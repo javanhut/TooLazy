@@ -132,7 +132,7 @@ func (c *claudeChat) request() map[string]any {
 	}
 	request := map[string]any{
 		"model": c.model, "max_tokens": 64000, "stream": true,
-		"system": tool.Instructions, "tools": tools, "messages": c.messages,
+		"system": tool.Instructions + tool.OnScreen, "tools": tools, "messages": c.messages,
 	}
 	if c.effort != "" {
 		request["output_config"] = map[string]any{"effort": c.effort}
@@ -251,7 +251,7 @@ func (r *claudeReading) event(event map[string]any) (done bool, err error) {
 			if piece, ok := delta[key].(string); ok {
 				before, _ := block[key].(string)
 				block[key] = before + piece
-				if key != "signature" && piece != "" {
+				if key == "text" && piece != "" { // thinking isn't for the person
 					r.heard(piece)
 				}
 			}
@@ -264,7 +264,7 @@ func (r *claudeReading) event(event map[string]any) (done bool, err error) {
 			return false, nil
 		}
 		// What comes next is a new thought, even if the text doesn't end like one.
-		if kind := r.blocks[len(r.blocks)-1]["type"]; kind == "text" || kind == "thinking" {
+		if r.blocks[len(r.blocks)-1]["type"] == "text" {
 			r.heard("\n")
 		}
 	case "message_delta":

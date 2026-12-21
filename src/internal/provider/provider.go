@@ -230,6 +230,9 @@ type Residence struct {
 	Text     string
 	// Abilities is what the server says the model can do, if it says.
 	Abilities []string
+	// Grid is whether the model is of a family that gives positions from 0 to
+	// 1000, whatever size the picture is. False if the server doesn't say.
+	Grid bool
 	// Down is why the server couldn't be asked, if nothing answers there.
 	Down error
 }
@@ -268,9 +271,9 @@ func ResidenceOf(ctx context.Context, base, model string) Residence {
 		return Residence{Locality: Unproven, Text: model + " is served by " + parsed.Host + " on this Mac, which didn't say whether it runs here or passes everything on"}
 	}
 	if about.RemoteHost != "" || about.RemoteModel != "" {
-		return Residence{Locality: Elsewhere, Text: model + " is only passed on by this Mac's Ollama: what it sees and hears goes to " + phrase.OrElse(about.RemoteHost, "another server"), Abilities: about.Capabilities}
+		return Residence{Locality: Elsewhere, Text: model + " is only passed on by this Mac's Ollama: what it sees and hears goes to " + phrase.OrElse(about.RemoteHost, "another server"), Abilities: about.Capabilities, Grid: onGrid(about.Details.Family)}
 	}
-	return Residence{Locality: OnThisMac, Text: model + " runs on this Mac", Abilities: about.Capabilities}
+	return Residence{Locality: OnThisMac, Text: model + " runs on this Mac", Abilities: about.Capabilities, Grid: onGrid(about.Details.Family)}
 }
 
 // ollamaModel is what Ollama says about a model.
@@ -280,7 +283,14 @@ type ollamaModel struct {
 	Capabilities []string `json:"capabilities"`
 	Details      struct {
 		Format string `json:"format"`
+		Family string `json:"family"` // what it's built on, whatever it's called
 	} `json:"details"`
+}
+
+// onGrid is whether models of a family give positions from 0 to 1000. Qwen's do
+// from version 3 on; 2.5 gave pixels.
+func onGrid(family string) bool {
+	return strings.HasPrefix(family, "qwen3")
 }
 
 // showModel asks an Ollama server about one of its models.

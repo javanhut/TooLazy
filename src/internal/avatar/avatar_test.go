@@ -55,3 +55,20 @@ func TestWidgetMicrophone(t *testing.T) {
 		t.Errorf("at the end: %+v", got)
 	}
 }
+
+func TestCaptionKeepsLinesAndTheNewestWords(t *testing.T) {
+	sloth := &Avatar{Session: session.New(nil)}
+	look := func() string { return sloth.widget(time.Now()).Caption }
+	sloth.Caption("Two notes:\n\n-  Shopping\n- Work ideas\n")
+	if got := look(); got != "Two notes:\n- Shopping\n- Work ideas" {
+		t.Errorf("got %q", got)
+	}
+	sloth.Caption(strings.Repeat("old ", 400) + "new")
+	if got := look(); len([]rune(got)) != 1000 || !strings.HasSuffix(got, "new") {
+		t.Errorf("%d characters, ending in %q", len([]rune(got)), got[len(got)-10:])
+	}
+	sloth.Caption("")
+	if got := look(); got != "" {
+		t.Errorf("didn't go away: %q", got)
+	}
+}

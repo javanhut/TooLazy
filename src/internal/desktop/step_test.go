@@ -23,6 +23,8 @@ func TestParseStep(t *testing.T) {
 	for text, want := range map[string]Step{
 		`{"do":"click","id":"12"}`:               ClickStep{Target: element(12), Count: 1},
 		`{"do":"double_click","x":1.5,"y":2}`:    ClickStep{Target: Target{X: 1.5, Y: 2}, Count: 2},
+		`{"do":"click","at":[1.5,"2"]}`:          ClickStep{Target: Target{X: 1.5, Y: 2}, Count: 1},
+		`{"do":"drag","at":[1,2],"to":[3,4]}`:    DragStep{From: Target{X: 1, Y: 2}, To: Target{X: 3, Y: 4}},
 		`{"do":"right_click","id":3}`:            ClickStep{Target: element(3), Right: true, Count: 1},
 		`{"do":"move","id":3}`:                   MoveStep{Target: element(3)},
 		`{"do":"drag","id":1,"to_x":5,"to_y":6}`: DragStep{From: element(1), To: Target{X: 5, Y: 6}},
@@ -34,7 +36,7 @@ func TestParseStep(t *testing.T) {
 		}
 	}
 	for _, text := range []string{
-		`{"do":"click"}`, `{"do":"click","x":1}`, `{"do":"type"}`, `{"do":"explode"}`, `{}`, `{"do":"scroll"}`,
+		`{"do":"click","at":[1]}`, `{"do":"drag","at":[1,2]}`, `{"do":"click"}`, `{"do":"click","x":1}`, `{"do":"type"}`, `{"do":"explode"}`, `{}`, `{"do":"scroll"}`,
 		`{"do":"click","x":"nan","y":1}`, `{"do":"click","x":"left","y":"top"}`,
 	} {
 		if got, err := stepFrom(t, text); err == nil {

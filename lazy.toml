@@ -38,7 +38,7 @@ run = ["echo Hello from imlazy!"]
 
 [commands.run]
 desc = "Plan desktop tasks with local Ornith and show replies beside the sloth"
-run = ["sh scripts/run.sh run --voice --local --model toolazy-ornith:16k --effort none"]
+run = ["sh scripts/run.sh run --voice --local --grid --model toolazy-ornith:16k --effort none"]
 
 [commands.build]
 desc = "Build the TooLazy binary"

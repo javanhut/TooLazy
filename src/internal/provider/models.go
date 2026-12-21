@@ -37,31 +37,62 @@ func Models(ctx context.Context, kind, base string, local bool) ([]string, error
 	default:
 		return nil, nil
 	}
-	return server.listModels(ctx), nil
+	models := server.listModels(ctx)
+	if kind == OpenAI && isLoopback(base) {
+		tags := newRemote(serverRoot(base)+"/api/tags", new(int))
+		useless := tags.unfit(ctx, local)
+		models = slices.DeleteFunc(models, func(id string) bool { return useless[id] })
+	}
+	return models, nil
 }
 
-func (r remote) listModels(ctx context.Context) []string {
+// unfit asks Ollama which of its models can't do the job: those for speech, those
+// that can't call tools and, with local, those that run on its own servers. It's
+// empty for other servers, and leaves out models Ollama doesn't describe.
+func (r remote) unfit(ctx context.Context, local bool) map[string]bool {
+	var result struct {
+		Models []struct {
+			Name         string   `json:"name"`
+			RemoteHost   string   `json:"remote_host"`
+			Capabilities []string `json:"capabilities"`
+		} `json:"models"`
+	}
+	if !r.get(ctx, &result) {
+		return nil
+	}
+	found := map[string]bool{}
+	for _, model := range result.Models {
+		can := model.Capabilities
+		away := model.RemoteHost != "" || strings.HasSuffix(model.Name, "cloud")
+		found[model.Name] = local && away || can != nil && (!slices.Contains(can, "tools") || slices.Contains(can, "speech"))
+	}
+	return found
+}
+
+// get reads JSON from the server into result, and returns whether that worked.
+func (r remote) get(ctx context.Context, result any) bool {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
 	if err != nil {
-		return nil
+		return false
 	}
 	req.Header = r.header
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return nil
+		return false
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(result) == nil
+}
+
+func (r remote) listModels(ctx context.Context) []string {
 	var result struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result) != nil {
+	if !r.get(ctx, &result) {
 		return nil
 	}
 	var ids []string

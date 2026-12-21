@@ -92,7 +92,7 @@ func (m *marker) step(now time.Time) {
 		}
 		pin.mark.Area.X += frame.X - pin.frame.X
 		pin.mark.Area.Y += frame.Y - pin.frame.Y
-		if pin.mark.Kind == mac.Circle {
+		if pin.mark.Kind == mac.Circle || pin.mark.Kind == mac.Box {
 			pin.mark.Area.W, pin.mark.Area.H = frame.W, frame.H
 		}
 		pin.frame = frame

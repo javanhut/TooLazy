@@ -19,7 +19,7 @@ Linux, web page dialogs and table rows.
 | Global shortcut, custom instructions | Neither exists. | Decide on a shortcut and a place for the file. |
 | The model doesn't know what went unheard | If its reply was complete but still being spoken when you interrupt, its history says you heard it all. | Keep the spoken position per reply, and correct it with the next message. |
 | The model doesn't know about quick commands | They aren't added to its conversation. It sees their effect when it looks. | Add a short note in `agent/work.go`. |
-| Two AI apps at once | Each starts its own toolazy, so there can be two sloths in the same corner, and nothing keeps them from working at the same time. | Share one lock between processes. |
+| Two AI apps at once | Each starts its own toolazy, so there can be two sloths in the same place, and nothing keeps them from working at the same time. | Share one lock between processes. |
 
 ## Built, but not tested for real
 

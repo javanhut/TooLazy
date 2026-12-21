@@ -90,6 +90,16 @@ int tl_launcher(char *out, int capacity) {
     }
 }
 
+void tl_alert(const char *text) {
+    tl_on_main(^{
+        NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+        alert.messageText = @"TooLazy";
+        alert.informativeText = [NSString stringWithUTF8String:text] ?: @"";
+        [NSApp activateIgnoringOtherApps:YES];
+        [alert runModal];
+    });
+}
+
 void tl_open_privacy(const char *page) {
     @autoreleasepool {
         NSString *address = [NSString

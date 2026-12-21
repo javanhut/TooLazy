@@ -31,6 +31,13 @@ func Launcher() string {
 	return C.GoString(&name[0])
 }
 
+// Alert shows a message, and waits until the person has read it.
+func Alert(text string) {
+	cText := C.CString(text)
+	defer C.free(unsafe.Pointer(cText))
+	C.tl_alert(cText)
+}
+
 // OpenPrivacySettings shows a page of Privacy & Security in System Settings.
 func OpenPrivacySettings(page string) {
 	cPage := C.CString(page)

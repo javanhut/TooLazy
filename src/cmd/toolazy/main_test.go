@@ -59,6 +59,62 @@ func TestWhereAModelRuns(t *testing.T) {
 	}
 }
 
+// TestGridTurnsItselfOn covers a Qwen model under another name.
+func TestGridTurnsItselfOn(t *testing.T) {
+	for family, want := range map[string]bool{"qwen35": true, "gemma4": false} {
+		server := providertest.Script(t, "application/json", `{"details":{"format":"gguf","family":"`+family+`"},"capabilities":["tools","vision"]}`)
+		parsed := command{provider: provider.OpenAI, baseURL: server.URL + "/v1", model: "my-helper:16k", local: true}
+		if err := settle(context.Background(), &parsed); err != nil || parsed.options.Grid != want {
+			t.Errorf("%s: grid %v, %v", family, parsed.options.Grid, err)
+		}
+	}
+}
+
+// TestPrepareForgetsTheLastModel checks that options that suited one model don't
+// stick to the next.
+func TestPrepareForgetsTheLastModel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "qwen") {
+			io.WriteString(w, `{"details":{"format":"gguf","family":"qwen35"},"capabilities":["tools"]}`)
+		} else {
+			io.WriteString(w, `{"details":{"format":"gguf","family":"gemma4"},"capabilities":["tools","vision"]}`)
+		}
+	}))
+	defer server.Close()
+	asked := command{provider: provider.OpenAI, baseURL: server.URL + "/v1", local: true, options: desktop.Options{Images: true}}
+	for _, test := range []struct {
+		model        string
+		images, grid bool
+	}{{"qwen", false, true}, {"gemma", true, false}} {
+		got, err := prepare(context.Background(), asked, test.model, new(int))
+		if err != nil || got.model != test.model || got.options.Images != test.images || got.options.Grid != test.grid || got.where == "" {
+			t.Errorf("%s: %+v, %v", test.model, got, err)
+		}
+	}
+}
+
+// TestOpenedApp covers the app opened from Finder: any model, but thinking is only
+// turned off on this Mac.
+func TestOpenedApp(t *testing.T) {
+	opened, err := parseCommand(whenOpened)
+	if err != nil || opened.name != "run" || !opened.voice || opened.local || opened.model != "" {
+		t.Fatalf("got %+v, %v", opened, err)
+	}
+	opened.opened = true
+	for show, want := range map[string]string{
+		`{"details":{"format":"gguf"},"capabilities":["tools"]}`:            "none",
+		`{"remote_host":"https://ollama.com:443","capabilities":["tools"]}`: "",
+	} {
+		server := providertest.Script(t, "application/json", show)
+		opened.baseURL = server.URL + "/v1"
+		got, err := prepare(context.Background(), opened, "m", new(int))
+		if err != nil || got.effort != want || got.away != (want == "") {
+			t.Errorf("%s: %+v, %v", show, got, err)
+		}
+	}
+}
+
 // A server that isn't running is the problem to report, not where its model runs.
 func TestServerThatIsDown(t *testing.T) {
 	server := httptest.NewServer(nil)

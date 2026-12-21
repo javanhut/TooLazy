@@ -11,9 +11,11 @@ imlazy install    # or: sh scripts/install.sh
 toolazy doctor --request
 ```
 
-This puts `TooLazy.app` in `~/Applications`, and a `toolazy` command for it in `GOBIN`, or in `$(go env GOPATH)/bin` if that's unset. Add that to your PATH.
+This puts `TooLazy.app` in `/Applications` (or `~/Applications` if you can't write there), and a `toolazy` command for it in `GOBIN`, or in `$(go env GOPATH)/bin` if that's unset. Add that to your PATH.
 
-Installed like this, TooLazy has macOS permissions of its own. It signs with the first Apple certificate in your keychain, or the one in `TOOLAZY_SIGN_IDENTITY`. Without any, macOS takes every changed build for another app, so the installer clears the old permissions and you give them again.
+Open it from Finder or Spotlight like any other app: it asks which of your Ollama models to use, and starts listening. Cloud models are in the list too; with one of them, what TooLazy sees and hears goes to Ollama's servers, and the screen says so. Models on your Mac answer without thinking first, to keep them quick. It has no Dock icon. The sloth and the menu bar item are where you find it, and the menu has **Switch Model…** and **Quit TooLazy**.
+
+Installed like this, TooLazy has macOS permissions of its own. It signs with the first Apple certificate in your keychain, else the local key from `scripts/dev-key.sh`, or the one in `TOOLAZY_SIGN_IDENTITY`. Without any, macOS takes every changed build for another app, so the installer clears the old permissions and you give them again.
 
 `imlazy build` (or `go build -o toolazy ./src/cmd/toolazy`) only makes a plain `./toolazy`. macOS gives its permissions to the app that _starts_ it, such as your terminal, and so to everything else you start from there.
 
@@ -64,7 +66,9 @@ toolazy run --provider claude "..."
 TOOLAZY_API_KEY=... toolazy run --base-url https://example.com/v1 --model some-model "..."
 ```
 
-There's no list of supported models. A model needs **tool calling**, or it can't do anything. Without **vision** it works from the list of what's on the screen. Ollama and llama.cpp say what a model can do, and TooLazy adjusts or refuses; with other servers, use `--no-images` for a model without vision. Models that give positions from 0 to 1000, as some Qwen and Gemini models do, need `--grid`.
+There's no list of supported models. A model needs **tool calling**, or it can't do anything. Without **vision** it works from the list of what's on the screen. Ollama and llama.cpp say what a model can do, and TooLazy adjusts or refuses; with other servers, use `--no-images` for a model without vision. Models that give positions from 0 to 1000 need `--grid`, or their clicks land in the wrong place. For Qwen 3 models in Ollama, under any name, it turns itself on. Gemini models need the option.
+
+To change models while it runs, choose **Switch Model…** in the menu bar. The new one starts a fresh conversation with the next task; a task that's running is finished by the old one. In the terminal, `--local` still holds. The list leaves out models that Ollama says can't call tools or are for speech.
 
 TooLazy says where the model runs before it starts, and never switches to another server by itself. Ollama models ending in `cloud` don't run on your Mac.
 
@@ -85,7 +89,7 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 | `--effort LEVEL` | How hard the model thinks, if it knows this setting.                                        |
 | `--no-widget`    | Don't show the sloth.                                                                       |
 | `--no-images`    | For models without vision.                                                                  |
-| `--grid`         | For models that give positions from 0 to 1000.                                              |
+| `--grid`         | For models that give positions from 0 to 1000. On by itself for Qwen 3 models in Ollama.    |
 | `--metrics FILE` | Add a line of JSON per task: time, calls, failures, outcome. Nothing about the task itself. |
 
 ### Voice
@@ -105,7 +109,7 @@ For dictation, click in a text field, say “start dictation”, pause, then spe
 Press the sloth's microphone, or start with `--voice`. It keeps listening while it works, until you press the button again or say "stop listening". The button is red while it listens. The first time, macOS asks for Microphone permission.
 
 - **Speech is recognized on your Mac only.** The chat model receives transcribed tasks. Dictated typing uses the local quick command path.
-- **Say what to do, and it does it.** Replies appear beside the sloth as the model writes. Use `imlazy run -- --speak` for spoken replies.
+- **Say what to do, and it does it.** Answers appear in the middle of the screen, near the top. What you said, and what the model remarks between steps, stay out of it; the terminal shows what was heard and done. Use `imlazy run -- --speak` for spoken replies.
 - **Talk over it** to silence it. What you say reaches the model at once, and steps that haven't run yet don't.
 - **"Stop", "pause", "resume"** and "be quiet" work at any time.
 - **"Start dictation"** types what you say, until "stop dictation".
@@ -119,7 +123,11 @@ Plain commands run at once, without a model, spoken or typed: "open Safari", "sw
 
 ### The sloth
 
-It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on. An orange pointer with a paw marks the focused area during screen reads, follows the caret in supported text fields and shows a ring on clicks. It fades after three seconds. Reading and typing leave your mouse in place.
+It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. It starts at the top of the screen, in the middle, with answers below it. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on, and an answer moves to the bottom. An orange pointer with a paw marks the focused area during screen reads, follows the caret in supported text fields and shows a ring on clicks. It fades after three seconds. Reading and typing leave your mouse in place.
+
+### Drawing
+
+Ask it to point something out or to draw: "circle the Send button", "draw a smiley face on my screen". It has circles, boxes, arrows, lines, text and notes. Drawings go away by themselves, or when you say "clear the drawings".
 
 ## How it stays quick
 
@@ -139,7 +147,7 @@ Most models can't take live video, so the engine does the watching:
 
 - **Esc twice** stops the AI. It needs your approval to resume.
 - **Your mouse and keyboard win.** Using them ends whatever it was doing, and lets go of anything it was holding down.
-- **The menu bar item** shows what it's doing, and lets you pause, resume, stop and queue tasks.
+- **The menu bar item** shows what it's doing, and lets you pause, resume, stop and queue tasks, switch models and quit.
 - **Risky steps ask first**, with a ring around the target and what would happen: buttons such as Send, Delete or Buy in a dozen languages, OK in a dialog about deleting, Return in terminals and chat apps, password fields, switches in System Settings. No answer means no. If anything changed while you decided, it isn't done.
 - **Unclear steps ask too**: icons without any name, Return on a web page, apps that don't describe their interface. You can allow these for one app until TooLazy quits.
 - **macOS permission prompts are off limits.** Only you can answer those.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,24 @@ func TestModelList(t *testing.T) {
 		})
 		if got := r.listModels(context.Background()); !slices.Equal(got, tc.want) {
 			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// TestUnfitModels covers what Ollama lists but can't do the job.
+func TestUnfitModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, map[string]string{
+			"/v1/models": `{"data":[{"id":"good"},{"id":"voice"},{"id":"hears"},{"id":"chat"},{"id":"big:cloud"},{"id":"far"},{"id":"old"}]}`,
+			"/api/tags": `{"models":[{"name":"good","capabilities":["tools","audio"]},{"name":"voice","capabilities":["speech"]},
+				{"name":"hears","capabilities":["completion","tools","speech"]},{"name":"chat","capabilities":["completion"]},
+				{"name":"big:cloud","capabilities":["tools"]},{"name":"far","remote_host":"https://x.test","capabilities":["tools"]},{"name":"old"}]}`,
+		}[r.URL.Path])
+	}))
+	defer server.Close()
+	for local, want := range map[bool][]string{true: {"good", "old"}, false: {"big:cloud", "far", "good", "old"}} {
+		if got, err := Models(context.Background(), OpenAI, server.URL+"/v1", local); err != nil || !slices.Equal(got, want) {
+			t.Errorf("local %v: got %q, %v", local, got, err)
 		}
 	}
 }

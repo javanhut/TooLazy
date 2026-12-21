@@ -42,3 +42,44 @@ func TestClaudeSignIn(t *testing.T) {
 		t.Errorf("sent %v", server.Headers[0])
 	}
 }
+
+// TestThinkingIsNotHeard covers each way a server sends thinking. Only the answer
+// may reach the person.
+func TestThinkingIsNotHeard(t *testing.T) {
+	delta := func(text string) string {
+		return `{"choices":[{"delta":{"content":` + providertest.Quoted(text) + `}}]}`
+	}
+	for name, test := range map[string]struct{ kind, format, answer, want string }{
+		"Claude": {Claude, "text/event-stream", providertest.Events(
+			`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Hmm, let me see."}}`,
+			`{"type":"content_block_stop","index":0}`) + providertest.ClaudeText("Hi."), "Hi.\n"},
+		"a field of its own": {OpenAI, "text/event-stream",
+			providertest.Events(`{"choices":[{"delta":{"reasoning":"Hmm."}}]}`, delta("Hi."), "[DONE]"), "Hi."},
+		"in the text, in pieces": {OpenAI, "text/event-stream",
+			providertest.Events(delta("<thi"), delta("nk>\nHmm.</th"), delta("ink>\n\nH"), delta("i. 1 <"), delta(" 2"), "[DONE]"), "Hi. 1 < 2"},
+		"in the text, whole": {OpenAI, "application/json",
+			`{"choices":[{"message":{"role":"assistant","content":"<think>Hmm.</think>Hi."}}]}`, "Hi."},
+	} {
+		t.Setenv("ANTHROPIC_API_KEY", "")
+		server := providertest.Script(t, test.format, test.answer)
+		chat, err := New(test.kind, server.URL, "m", "", new(int))
+		if err != nil {
+			t.Fatal(err)
+		}
+		chat.Say("hello")
+		heard := ""
+		reply, err := chat.Reply(context.Background(), func(text string) { heard += text })
+		if err != nil || heard != test.want || strings.Contains(reply.Text, "Hmm") || !strings.HasPrefix(reply.Text, "Hi.") {
+			t.Errorf("%s: heard %q, answered %q, %v", name, heard, reply.Text, err)
+		}
+	}
+}
+
+func TestOnGrid(t *testing.T) {
+	for family, want := range map[string]bool{"qwen35": true, "qwen3vl": true, "qwen25vl": false, "gemma4": false, "": false} {
+		if onGrid(family) != want {
+			t.Errorf("%q: %v", family, !want)
+		}
+	}
+}

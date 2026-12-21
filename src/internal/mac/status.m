@@ -1,11 +1,13 @@
 // The menu bar item: what the AI is doing, and the person's controls over it.
 #import <AppKit/AppKit.h>
 
+#include <signal.h>
+
 #include "mac.h"
 #include "tl_internal.h"
 
 static NSStatusItem *gItem = nil;
-static BOOL gCanQueue = NO;
+static BOOL gCanQueue = NO, gCanSwitch = NO;
 // What the person chose and Go hasn't collected yet: @[command, text].
 static NSMutableArray<NSArray *> *gCommands = nil;
 
@@ -26,6 +28,11 @@ void tl_choose(int command, NSString *text) {
 
 - (void)toggleWidget:(id)sender {
     tl_widget_show(!tl_widget_visible());
+}
+
+// The same way out as from outside, which lets go of any button or key held down.
+- (void)quit:(id)sender {
+    kill(getpid(), SIGTERM);
 }
 
 // Typing needs the focus, so this is the one place TooLazy takes it, and it gives
@@ -67,12 +74,13 @@ static void add_choice(NSMenu *menu, NSString *title, int command) {
     item.tag = command;
 }
 
-void tl_status_init(int can_queue) {
+void tl_status_init(int can_queue, int can_switch) {
     tl_on_main(^{
         if (gItem != nil) return;
         gCommands = [[NSMutableArray alloc] init];
         gTarget = [[TLMenuTarget alloc] init];
         gCanQueue = can_queue ? YES : NO;
+        gCanSwitch = can_switch ? YES : NO;
         gItem = [[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength] retain];
         gItem.menu = [[[NSMenu alloc] init] autorelease];
         gItem.menu.autoenablesItems = NO;
@@ -101,6 +109,9 @@ void tl_status_set(const char *symbol, const char *state, const char *task, int 
         }
         [menu addItemWithTitle:@"Add Task…" action:@selector(addTask:) keyEquivalent:@""].target = gTarget;
         if (count > 0) add_choice(menu, @"Clear Waiting Tasks", TL_COMMAND_CLEAR);
+        [menu addItem:NSMenuItem.separatorItem];
+        if (gCanSwitch) add_choice(menu, @"Switch Model…", TL_COMMAND_MODEL);
+        [menu addItemWithTitle:@"Quit TooLazy" action:@selector(quit:) keyEquivalent:@""].target = gTarget;
     });
 }
 

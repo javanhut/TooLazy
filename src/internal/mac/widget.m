@@ -1,5 +1,5 @@
-// The widget: a small sloth that hangs in a corner of the screen, shows what the AI
-// is doing, and takes the person's orders. Clicking it, or its microphone, turns
+// The widget: a small sloth that hangs at the top of the screen, shows what the AI
+// is doing, and takes the person's orders. What the AI says appears below it. Clicking it, or its microphone, turns
 // listening on or off. It never takes the focus from the app being used, except for
 // its text field while somebody types there.
 #import <AppKit/AppKit.h>
@@ -8,6 +8,7 @@
 #include "tl_internal.h"
 
 static const CGFloat kAvatar = 96, kButton = 26, kGap = 3, kWidth = 120, kHeight = 130;
+static const CGFloat kCaptionWidth = 640, kCaptionHeight = 420;
 
 static NSColor *shade(int rgb) {
     return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
@@ -222,6 +223,8 @@ static TLWidget *gWidget = nil;
 static NSPanel *gWidgetPanel = nil;
 static NSPanel *gCaptionPanel = nil;
 static NSTextField *gCaption = nil;
+// Whether the caption is at the bottom of the screen, out of the AI's way.
+static BOOL gCaptionLow = NO;
 static NSPanel *gAskPanel = nil;
 static NSTextField *gAskField = nil;
 static NSTimer *gAnimation = nil;
@@ -434,37 +437,53 @@ static NSPanel *bare_panel(Class kind, NSRect frame) {
     return panel;
 }
 
-// Puts the caption and the text field beside the sloth, on the side with room.
+// Puts the caption in the middle of the screen, near the top, and the text field at
+// the sloth. Neither covers the sloth, or each other.
 static void place_around(void) {
     NSRect sloth = gWidgetPanel.frame;
     NSRect screen = (gWidgetPanel.screen ?: NSScreen.screens.firstObject).visibleFrame;
-    NSPanel *panels[] = {gCaptionPanel, gAskPanel};
-    for (int index = 0; index < 2; index++) {
-        NSRect frame = panels[index].frame;
-        frame.origin.x = NSMidX(sloth) > NSMidX(screen) ? NSMaxX(sloth) - frame.size.width : NSMinX(sloth);
-        BOOL above = NSMaxY(sloth) + frame.size.height + 50 < NSMaxY(screen);
-        frame.origin.y = above ? NSMaxY(sloth) + 4 + index * 44 : NSMinY(sloth) - frame.size.height - 4 - index * 44;
-        frame.origin.x = MAX(NSMinX(screen), MIN(frame.origin.x, NSMaxX(screen) - frame.size.width));
-        frame.origin.y = MAX(NSMinY(screen), MIN(frame.origin.y, NSMaxY(screen) - frame.size.height));
-        [panels[index] setFrameOrigin:frame.origin];
+
+    NSRect caption = gCaptionPanel.frame;
+    caption.origin.x = round(NSMidX(screen) - caption.size.width / 2);
+    // At the bottom, it stays clear of the "AI in control" badge.
+    caption.origin.y = gCaptionLow ? NSMinY(screen) + 80 : NSMaxY(screen) - caption.size.height - 16;
+    if (NSIntersectsRect(caption, NSInsetRect(sloth, -8, -8))) {
+        caption.origin.y = gCaptionLow ? NSMaxY(sloth) + 8 : NSMinY(sloth) - caption.size.height - 8;
     }
+    [gCaptionPanel setFrameOrigin:caption.origin];
+
+    NSRect ask = gAskPanel.frame;
+    ask.origin.x = round(NSMidX(sloth) - ask.size.width / 2);
+    ask.origin.x = MAX(NSMinX(screen), MIN(ask.origin.x, NSMaxX(screen) - ask.size.width));
+    BOOL above = NSMinY(sloth) - ask.size.height - 4 < NSMinY(screen);
+    ask.origin.y = above ? NSMaxY(sloth) + 4 : NSMinY(sloth) - ask.size.height - 4;
+    if (gCaptionPanel.visible && NSIntersectsRect(ask, NSInsetRect(caption, -4, -4))) {
+        ask.origin.y = above ? NSMaxY(caption) + 8 : NSMinY(caption) - ask.size.height - 8;
+    }
+    [gAskPanel setFrameOrigin:ask.origin];
 }
 
 static void show_caption(void) {
     NSString *text = gWidget.caption;
     if (text.length == 0 || !gWantsWidget) {
         [gCaptionPanel orderOut:nil];
+        gCaptionLow = NO;
         return;
     }
     if (![gCaption.stringValue isEqualToString:text]) {
         gCaption.stringValue = text;
-        NSSize size = [gCaption.cell cellSizeForBounds:NSMakeRect(0, 0, 360, 224)];
-        size = NSMakeSize(ceil(size.width), MIN(ceil(size.height), 224));
-        gCaption.frame = NSMakeRect(12, 7, size.width, size.height);
-        [gCaptionPanel setContentSize:NSMakeSize(size.width + 24, size.height + 14)];
+        // Large enough to read at a glance, unless there's a lot of it.
+        gCaption.font = [NSFont systemFontOfSize:text.length > 240 ? 15 : 21 weight:NSFontWeightMedium];
+        NSSize size = [gCaption.cell cellSizeForBounds:NSMakeRect(0, 0, kCaptionWidth, kCaptionHeight)];
+        size = NSMakeSize(ceil(size.width), MIN(ceil(size.height), kCaptionHeight));
+        gCaption.frame = NSMakeRect(22, 12, size.width, size.height);
+        [gCaptionPanel setContentSize:NSMakeSize(size.width + 44, size.height + 24)];
+        // A pill for one line, and a rounded box for more.
+        gCaptionPanel.contentView.layer.cornerRadius = MIN((size.height + 24) / 2, 25);
+        [gCaptionPanel invalidateShadow];
     }
-    place_around();
     [gCaptionPanel orderFrontRegardless];
+    place_around();
 }
 
 static void tick(void) {
@@ -501,7 +520,7 @@ void tl_widget_init(int can_listen, int can_ask) {
             return;
         }
         NSRect screen = NSScreen.screens.firstObject.visibleFrame;
-        NSRect frame = NSMakeRect(NSMaxX(screen) - kWidth - 16, NSMinY(screen) + 16, kWidth, kHeight);
+        NSRect frame = NSMakeRect(round(NSMidX(screen) - kWidth / 2), NSMaxY(screen) - kHeight - 4, kWidth, kHeight);
         gWidget = [[TLWidget alloc] initWithFrame:NSMakeRect(0, 0, kWidth, kHeight)];
         gWidget.canListen = can_listen != 0;
         gWidget.canAsk = can_ask != 0;
@@ -515,11 +534,9 @@ void tl_widget_init(int can_listen, int can_ask) {
         gCaptionPanel.accessibilityElement = NO;  // the sloth says the same
         NSView *bubble = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 280, 40)] autorelease];
         bubble.wantsLayer = YES;
-        bubble.layer.backgroundColor = [NSColor.blackColor colorWithAlphaComponent:0.82].CGColor;
-        bubble.layer.cornerRadius = 12;
+        bubble.layer.backgroundColor = NSColor.blackColor.CGColor;
         gCaption = [[NSTextField wrappingLabelWithString:@""] retain];
-        gCaption.font = [NSFont systemFontOfSize:14];
-        gCaption.preferredMaxLayoutWidth = 360;
+        gCaption.preferredMaxLayoutWidth = kCaptionWidth;
         gCaption.textColor = NSColor.whiteColor;
         gCaption.selectable = NO;
         [bubble addSubview:gCaption];
@@ -579,17 +596,25 @@ int tl_widget_avoid(double x, double y) {
     __block int moved = 0;
     tl_on_main(^{
         NSPoint at = NSMakePoint(x, NSMaxY(NSScreen.screens.firstObject.frame) - y);
-        NSPanel *panels[] = {gWidgetPanel, gCaptionPanel, gAskPanel};
-        for (int index = 0; index < 3; index++) {
-            if (panels[index].visible && NSPointInRect(at, NSInsetRect(panels[index].frame, -8, -8))) moved = 1;
+        BOOL (^covered)(NSPanel *) = ^BOOL(NSPanel *panel) {
+            return panel.visible && NSPointInRect(at, NSInsetRect(panel.frame, -8, -8));
+        };
+        if (covered(gWidgetPanel) || covered(gAskPanel)) {
+            moved = 1;
+            // To the other side of the same display.
+            NSRect screen = (gWidgetPanel.screen ?: NSScreen.screens.firstObject).visibleFrame;
+            NSPoint origin = gWidgetPanel.frame.origin;
+            origin.x = at.x > NSMidX(screen) ? NSMinX(screen) + 16 : NSMaxX(screen) - kWidth - 16;
+            [gWidgetPanel setFrameOrigin:origin];
+            place_around();
         }
-        if (!moved) return;
-        // To the other side of the same display.
-        NSRect screen = (gWidgetPanel.screen ?: NSScreen.screens.firstObject).visibleFrame;
-        NSPoint origin = gWidgetPanel.frame.origin;
-        origin.x = at.x > NSMidX(screen) ? NSMinX(screen) + 16 : NSMaxX(screen) - kWidth - 16;
-        [gWidgetPanel setFrameOrigin:origin];
-        place_around();
+        // It stays in the middle, so it goes to the other end. That's checked last,
+        // because it takes the sloth's place when that leaves.
+        if (covered(gCaptionPanel)) {
+            moved = 1;
+            gCaptionLow = !gCaptionLow;
+            place_around();
+        }
     });
     return moved;
 }

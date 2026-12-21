@@ -38,9 +38,11 @@ type Agent struct {
 // Speaker passes the model's words on to the person while they arrive.
 type Speaker interface {
 	// Begin starts a new reply, Hear adds to it, and End says it's complete.
+	// answer is whether it's for the person, rather than a remark about the tools
+	// the model is about to use.
 	Begin()
 	Hear(text string)
-	End()
+	End(answer bool)
 	// Reached is how much of this reply the person has got so far.
 	Reached() string
 }
@@ -88,6 +90,10 @@ var (
 func New(chat provider.Provider, model string, requests *int, maxTurns int, call tool.Caller) *Agent {
 	return &Agent{chat: chat, model: model, requests: requests, maxTurns: maxTurns, call: call}
 }
+
+// Switch goes on with another model, in a conversation of its own. Call it between
+// tasks.
+func (a *Agent) Switch(chat provider.Provider, model string) { a.chat, a.model = chat, model }
 
 // Run works on one task until the model stops calling tools, or ctx ends.
 func (a *Agent) Run(ctx context.Context, task string) (string, error) {
@@ -168,7 +174,7 @@ func (a *Agent) reply(ctx context.Context, began time.Time) (provider.Turn, erro
 	})
 	if err == nil {
 		if a.Speaker != nil {
-			a.Speaker.End()
+			a.Speaker.End(len(reply.Calls) == 0)
 		}
 		return reply, nil
 	}

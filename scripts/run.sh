@@ -9,10 +9,11 @@ mkdir -p .build
 stage=$(mktemp -d .build/run.XXXXXXXX)
 trap 'rm -r "$stage"' EXIT
 next="$stage/TooLazy Dev.app"
-mkdir -p "$next/Contents/MacOS"
+mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
 go build -o "$next/$bin" ./src/cmd/toolazy
 plist="$next/Contents/Info.plist"
 cp src/internal/mac/Info.plist "$plist"
+cp src/internal/mac/AppIcon.icns "$next/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string toolazy.dev "$plist"
 plutil -replace CFBundleName -string "TooLazy Dev" "$plist"
 

@@ -17,6 +17,7 @@ import (
 // and nothing is serving the main thread while they do.
 var (
 	picture, offset *image.RGBA
+	drawn           *image.RGBA
 	widgets         = map[Mood]*image.RGBA{}
 	widgetLater     *image.RGBA
 )
@@ -29,6 +30,7 @@ func TestMain(m *testing.M) {
 	marks := []Mark{{Circle, Rect{100, 100, 80, 40}, "Press here"}, {Arrow, Rect{X: 380, Y: 280}, ""}}
 	picture = RenderOverlay(marks, true, 400, 300)
 	offset = RenderOverlay(nil, false, 400, 300)
+	drawn = RenderOverlay([]Mark{{Box, Rect{100, 100, 80, 40}, ""}, {Line, Rect{X: 300, Y: 200, W: -50, H: 50}, ""}}, false, 400, 300)
 	for mood := Asleep; mood <= Paused; mood++ {
 		widgets[mood] = RenderWidget(widgetIn(mood), 1.3, 480, 520)
 	}
@@ -137,6 +139,11 @@ func TestOverlayDrawsWhereTold(t *testing.T) {
 	}
 	if picture.RGBAAt(140, 120).A != 0 {
 		t.Error("the ring covers the element")
+	}
+	for _, point := range []image.Point{{100, 90}, {190, 140}, {275, 225}} {
+		if at := drawn.RGBAAt(point.X, point.Y); at.A < 200 || at.R < 200 || at.B > 120 {
+			t.Errorf("no box or line at %v: %v", point, at)
+		}
 	}
 	// Near the corner, the arrow's tail flips to stay on the screen.
 	if !orange(345, 245) {

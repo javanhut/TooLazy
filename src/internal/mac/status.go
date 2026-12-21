@@ -20,6 +20,8 @@ const (
 	MicrophoneCommand Command = C.TL_COMMAND_MICROPHONE
 	// SayCommand passes on something typed into the widget.
 	SayCommand Command = C.TL_COMMAND_SAY
+	// ModelCommand asks for another model.
+	ModelCommand Command = C.TL_COMMAND_MODEL
 )
 
 // Status is what the menu bar item says.
@@ -31,8 +33,9 @@ type Status struct {
 	Queue  []string
 }
 
-// ShowStatus puts TooLazy in the menu bar, with a task queue if canQueue.
-func ShowStatus(canQueue bool) { C.tl_status_init(flag(canQueue)) }
+// ShowStatus puts TooLazy in the menu bar, with a task queue if canQueue, and
+// the choice of another model if canSwitch.
+func ShowStatus(canQueue, canSwitch bool) { C.tl_status_init(flag(canQueue), flag(canSwitch)) }
 
 // SetStatus updates the menu bar item.
 func SetStatus(status Status) {

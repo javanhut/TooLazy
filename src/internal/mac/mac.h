@@ -52,6 +52,8 @@ int tl_restart(const char *path, char *const *arguments);
 // The name of the app that started us, whose permissions ours are
 // unless tl_restart changed that. 0 if unknown.
 int tl_launcher(char *out, int capacity);
+// Shows a message, and waits until the person has read it.
+void tl_alert(const char *text);
 // Opens System Settings at a page of Privacy & Security, such as "Microphone".
 void tl_open_privacy(const char *page);
 // Shows our app's icon beside System Settings, for the person to drag into the list
@@ -206,7 +208,8 @@ void tl_overlay_init(void);
 void tl_overlay_active(int active);
 // Moves the drawing to a display, given its area in global points.
 void tl_overlay_place(double x, double y, double w, double h);
-// kind: 0 circle (x,y,w,h), 1 arrow (x,y), 2 text (x,y).
+// kind: 0 circle (x,y,w,h), 1 arrow (x,y), 2 text (x,y), 3 box (x,y,w,h),
+// 4 line (from x,y to x+w,y+h).
 typedef struct {
     int kind;
     double x, y, w, h;
@@ -235,10 +238,11 @@ void tl_approve_cancel(void);
 // MARK: Status menu
 
 enum { TL_COMMAND_NONE, TL_COMMAND_PAUSE, TL_COMMAND_RESUME, TL_COMMAND_STOP, TL_COMMAND_ADD, TL_COMMAND_CLEAR,
-       TL_COMMAND_MICROPHONE, TL_COMMAND_SAY };
+       TL_COMMAND_MICROPHONE, TL_COMMAND_SAY, TL_COMMAND_MODEL };
 
-// Puts TooLazy in the menu bar. can_queue adds the task queue to the menu.
-void tl_status_init(int can_queue);
+// Puts TooLazy in the menu bar. can_queue adds the task queue to the menu,
+// and can_switch the choice of another model.
+void tl_status_init(int can_queue, int can_switch);
 // symbol is the menu bar's text; state and task are the first lines of the menu.
 void tl_status_set(const char *symbol, const char *state, const char *task, int paused, const char *const *queue,
                    int count);

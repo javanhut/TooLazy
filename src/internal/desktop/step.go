@@ -54,17 +54,32 @@ func (OpenStep) step() {}
 
 func (WaitStep) step() {}
 
-// parseTarget reads an element number, or a pair of coordinates.
-func parseTarget(object map[string]any, idKey, xKey, yKey string) (Target, error) {
+// parsePair reads a position written as [x,y].
+func parsePair(value any) (x, y float64, ok bool) {
+	pair, _ := value.([]any)
+	if len(pair) != 2 {
+		return 0, 0, false
+	}
+	x, hasX := wire.Number(pair[0])
+	y, hasY := wire.Number(pair[1])
+	return x, y, hasX && hasY
+}
+
+// parseTarget reads an element number, or a position. That can also come as two
+// separate numbers, which is how models were once told to give it.
+func parseTarget(object map[string]any, idKey, atKey, xKey, yKey string) (Target, error) {
 	if id, ok := wire.Integer(object[idKey]); ok {
 		return Target{HasID: true, ID: id}, nil
+	}
+	if x, y, ok := parsePair(object[atKey]); ok {
+		return Target{X: x, Y: y}, nil
 	}
 	x, hasX := wire.Number(object[xKey])
 	y, hasY := wire.Number(object[yKey])
 	if hasX && hasY {
 		return Target{X: x, Y: y}, nil
 	}
-	return Target{}, notice.Errorf("needs either %s, or both %s and %s", idKey, xKey, yKey)
+	return Target{}, notice.Errorf("needs either %s, or %s as [x,y]", idKey, atKey)
 }
 
 // parseStep turns one JSON object into a step, or says why it can't.
@@ -80,7 +95,7 @@ func parseStep(object map[string]any) (Step, error) {
 	action, _ := object["do"].(string)
 	switch action {
 	case "click", "double_click", "right_click", "move":
-		at, err := parseTarget(object, "id", "x", "y")
+		at, err := parseTarget(object, "id", "at", "x", "y")
 		if err != nil {
 			return nil, err
 		}
@@ -95,11 +110,11 @@ func parseStep(object map[string]any) (Step, error) {
 			return ClickStep{Target: at, Count: 1}, nil
 		}
 	case "drag":
-		from, err := parseTarget(object, "id", "x", "y")
+		from, err := parseTarget(object, "id", "at", "x", "y")
 		if err != nil {
 			return nil, err
 		}
-		to, err := parseTarget(object, "to_id", "to_x", "to_y")
+		to, err := parseTarget(object, "to_id", "to", "to_x", "to_y")
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +138,7 @@ func parseStep(object map[string]any) (Step, error) {
 			return nil, notice.Errorf("needs dy or dx")
 		}
 		step := ScrollStep{DX: dx, DY: dy}
-		if at, err := parseTarget(object, "id", "x", "y"); err == nil {
+		if at, err := parseTarget(object, "id", "at", "x", "y"); err == nil {
 			step.Target = &at
 		}
 		return step, nil

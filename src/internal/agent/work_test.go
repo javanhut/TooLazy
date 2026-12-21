@@ -64,3 +64,30 @@ func TestGoalAfterShortcutReachesPlannerIntact(t *testing.T) {
 		t.Fatal("planner did not receive the original goal")
 	}
 }
+
+// TestSwitchStartsAfresh checks that another model gets the next task, and nothing
+// of the conversation before it.
+func TestSwitchStartsAfresh(t *testing.T) {
+	a, before := fakeModel(t, 3, screenshot, reply{200, doneReply})
+	b, after := fakeModel(t, 3, screenshot, reply{200, doneReply})
+	s := session.New(nil)
+	s.Add("one")
+	s.Add("two")
+	s.Close()
+	quick := func(task string) (string, bool, error) {
+		if task == "two" {
+			a.Switch(b.chat, "other")
+		}
+		return "", false, nil
+	}
+	if err := Work(a, s, "", quick, func(string) {}); err != nil || a.Last.Model != "other" {
+		t.Fatalf("got %v, %+v", err, a.Last)
+	}
+	if len(*before) != 1 || len(*after) != 1 {
+		t.Fatalf("the first got %d requests, the second %d", len(*before), len(*after))
+	}
+	messages := (*after)[0]["messages"].([]any)
+	if len(messages) != 2 || messages[1].(map[string]any)["content"] != "two" { // after the system prompt
+		t.Errorf("the second got %v", messages[1:])
+	}
+}

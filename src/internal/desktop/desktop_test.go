@@ -586,3 +586,61 @@ func TestShow(t *testing.T) {
 		t.Error("accepted an empty note")
 	}
 }
+
+func TestDrawing(t *testing.T) {
+	fake := newFake()
+	desktop := bench(t, fake, Options{Grid: true})
+	draw := func(text string) ([]mac.Mark, error) {
+		shapes, err := wire.Decode([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = desktop.Show(shapes.([]any), 5)
+		return desktop.marks.shown, err
+	}
+	desktop.last = observation{}
+	if _, err := draw(`[{"shape":"circle","x":500,"y":500}]`); err == nil {
+		t.Error("pointed at something it never saw")
+	}
+	got, err := draw(`[{"shape":"circle","at":[500,500],"size":200},{"shape":"line","points":[[0,0],[500,500],[1000,1200]],"words":"here"},{"shape":"box","at":[600,600],"to":[400,400]}]`)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("drew %+v, %v", got, err)
+	}
+	bounds := desktop.screen.Bounds
+	middle := bounds.Mid()
+	if circle := got[0]; circle.Kind != mac.Circle || circle.Area.Mid() != middle || circle.Area.W != bounds.W/5-20 {
+		t.Errorf("circle %+v", circle)
+	}
+	first, second := got[1], got[2]
+	if first.Kind != mac.Line || first.Area != (mac.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W / 2, H: bounds.H / 2}) || first.Label != "here" {
+		t.Errorf("first piece %+v", first)
+	}
+	// Past the edge, it ends at the edge.
+	if second.Area.X != middle.X || second.Area.Y+second.Area.H != bounds.Y+bounds.H || second.Label != "" {
+		t.Errorf("second piece %+v", second)
+	}
+	if box := got[3]; box.Kind != mac.Box || box.Area.W <= 0 || box.Area.H <= 0 || box.Area.Mid() != middle {
+		t.Errorf("box %+v", box)
+	}
+	for _, bad := range []string{`[{"shape":"line"}]`, `[{"shape":"line","points":[[1,2]]}]`, `[{"shape":"line","points":[[1,2],[3]]}]`, `[{"shape":"line","points":[[1,2],["a",3]]}]`, `[{"shape":"box","x":1,"y":1}]`} {
+		if _, err := draw(bad); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+// TestServe checks that another model can't act on what only the one before saw.
+func TestServe(t *testing.T) {
+	desktop := bench(t, newFake(), Options{Images: true, Grid: true})
+	if _, err := desktop.See(false, 0); err != nil {
+		t.Fatal(err)
+	}
+	before := desktop.last.number
+	desktop.Serve(false, false)
+	if desktop.options.Images || desktop.options.Grid || desktop.last.elements != nil || desktop.last.number != before {
+		t.Errorf("kept %+v, %+v", desktop.options, desktop.last)
+	}
+	if result, err := desktop.Act([]Step{ClickStep{Target: Target{HasID: true, ID: 1}}}, false, 0); err == nil && !result.IsError {
+		t.Error("clicked on something it never saw")
+	}
+}

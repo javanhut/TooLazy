@@ -145,22 +145,47 @@ func TestRecognitionFailureShowsRecovery(t *testing.T) {
 	}
 }
 
-func TestSilentRepliesStreamWithoutSpeaking(t *testing.T) {
+func TestOnlyAnswersAreShown(t *testing.T) {
 	mouth := &voicetest.Mouth{}
 	var caption string
-	v := Voice{on: true, OnScreenOnly: true, Mouth: mouth, Caption: func(text string) { caption = text }}
+	var shown int
+	v := Voice{on: true, OnScreenOnly: true, Mouth: mouth, Caption: func(text string) { caption = text; shown++ }}
+	v.Begin()
+	v.Hear("The row isn't opening. Let me try another way.")
+	v.End(false)
+	if shown != 0 {
+		t.Fatalf("showed a remark about the next step: %q", caption)
+	}
 	v.Begin()
 	v.Hear("Opened ")
-	if caption != "Opened " {
-		t.Fatalf("waiting for a sentence: %q", caption)
+	v.Hear("**Calculator**. The answer is 12.")
+	v.End(true)
+	if caption != "Opened Calculator. The answer is 12." || shown != 1 || len(mouth.All()) > 0 {
+		t.Fatalf("caption %q, shown %d times, spoken %q", caption, shown, mouth.All())
 	}
-	v.Hear("Calculator. The answer is 12.")
-	v.End()
-	if caption != "Opened Calculator. The answer is 12." || v.Reached() != caption || len(mouth.All()) > 0 {
-		t.Fatalf("caption %q, reached %q, spoken %q", caption, v.Reached(), mouth.All())
+	// A long answer appears while it's written, and goes if it was none after all.
+	long := strings.Repeat("word ", remarkLength/5+1)
+	v.Begin()
+	v.Hear(long)
+	if caption != long {
+		t.Fatalf("a long answer has to wait for its end: %q", caption)
+	}
+	v.End(false)
+	if caption != "" {
+		t.Fatalf("a long remark stayed: %q", caption)
 	}
 	v.Say("Next result.")
 	if caption != "Next result." || mouth.Saying() {
 		t.Fatalf("caption %q, speaking %v", caption, mouth.Saying())
+	}
+}
+
+func TestWhatIsHeardIsNotShown(t *testing.T) {
+	s := session.New(nil)
+	ear := &voicetest.Ear{Text: "Open the calendar.", At: time.Now().Add(-2 * time.Second)}
+	v := &Voice{Ear: ear, Mouth: &voicetest.Mouth{}, Session: s, OnScreenOnly: true, Caption: func(text string) { t.Errorf("showed %q", text) }}
+	v.listen(time.Now())
+	if got := s.Waiting(); !reflect.DeepEqual(got, []string{"Open the calendar."}) {
+		t.Errorf("queue %q", got)
 	}
 }

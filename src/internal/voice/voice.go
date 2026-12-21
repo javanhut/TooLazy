@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"toolazy/src/internal/notice"
 	"toolazy/src/internal/phrase"
@@ -51,7 +52,7 @@ type Voice struct {
 	// AloudAlways is whether replies are spoken even while the microphone is off.
 	// Otherwise they're only shown then.
 	AloudAlways bool
-	// OnScreenOnly streams text immediately without scheduling synthesis.
+	// OnScreenOnly shows answers without scheduling synthesis.
 	OnScreenOnly bool
 	displayed    strings.Builder
 	// switching is held while the microphone is being turned on or off.
@@ -73,7 +74,7 @@ type Voice struct {
 	reached   string // how far it had got by then
 	length    int    // characters queued of this reply
 
-	// Caption shows what was heard or is being said. It may be nil.
+	// Caption shows what the AI says, not what it heard. It may be nil.
 	Caption func(text string)
 }
 
@@ -94,6 +95,11 @@ const (
 
 	// speechLimit is how much of a reply is spoken. Nobody wants a page read out.
 	speechLimit = 600
+
+	// remarkLength is how much of a reply is held back until it's complete. Until
+	// then it can be a remark about the next step, which isn't worth showing, and
+	// those are short. A longer reply is an answer, and appears as it's written.
+	remarkLength = 240
 )
 
 // SetListening turns the microphone on or off. While it's on, the person is heard
@@ -169,7 +175,7 @@ func (v *Voice) run(round int) {
 func (v *Voice) Say(text string) {
 	v.Begin()
 	v.Hear(text)
-	v.End()
+	v.End(true)
 }
 
 // Begin starts a new reply. The end of the one before may still be playing.
@@ -189,8 +195,8 @@ func (v *Voice) Hear(text string) {
 	if v.OnScreenOnly {
 		if !v.muted {
 			v.displayed.WriteString(text)
-			if v.Caption != nil {
-				v.Caption(v.displayed.String())
+			if utf8.RuneCountInString(v.displayed.String()) > remarkLength {
+				v.show(v.displayed.String())
 			}
 		}
 		return
@@ -200,18 +206,39 @@ func (v *Voice) Hear(text string) {
 	}
 }
 
-// End speaks what's left of a reply.
-func (v *Voice) End() {
+// End shows or speaks what's left of a reply. On the screen, a remark that isn't
+// the answer goes away again.
+func (v *Voice) End(answer bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.OnScreenOnly {
+		text := v.displayed.String()
+		switch long := utf8.RuneCountInString(text) > remarkLength; {
+		case v.muted:
+		case answer && strings.TrimSpace(text) != "":
+			v.show(text)
+		case !answer && long:
+			v.show("")
+		}
+		return
+	}
 	if rest := v.splitter.rest(); rest != "" {
 		v.speak(rest)
 	}
 }
 
+func (v *Voice) show(text string) {
+	if v.Caption != nil {
+		v.Caption(plain.Replace(text))
+	}
+}
+
+// plain takes out the marks of Markdown, which are neither said nor shown.
+var plain = strings.NewReplacer("`", "", "*", "", "#", "")
+
 // speak queues one sentence. The caller holds the lock.
 func (v *Voice) speak(text string) {
-	text = phrase.OneLine(strings.NewReplacer("`", "", "*", "", "#", "").Replace(text))
+	text = phrase.OneLine(plain.Replace(text))
 	if v.muted || text == "" {
 		return
 	}
@@ -304,9 +331,6 @@ func (v *Voice) listen(now time.Time) {
 			return
 		}
 		v.Hush()
-	}
-	if v.Caption != nil {
-		v.Caption("“" + text + "”")
 	}
 	if command != "" && quiet >= commandPause {
 		v.Ear.Next()
