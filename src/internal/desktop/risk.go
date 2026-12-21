@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -101,6 +102,9 @@ var (
 		"com.apple.securityagent", "com.apple.usernotificationcenter", "com.apple.localauthentication",
 		"com.apple.coreservices.uiagent",
 	}
+	// ownApps are TooLazy itself and its menu bar app. They hold the person's
+	// controls over the AI, and another TooLazy's questions to them.
+	ownApps = []string{"toolazy", "toolazy.dev", "toolazy.menubar"}
 )
 
 // plain prepares text for matching: lower case, without the invisible characters
@@ -174,6 +178,8 @@ func assessPlace(at place) risk {
 	switch {
 	case containsAny(bundle, guardApps):
 		return risk{forbidden, "macOS is asking the user for permission, and only they may answer"}
+	case slices.Contains(ownApps, bundle):
+		return risk{forbidden, "Only the user may change TooLazy's settings and answer its questions"}
 	case containsAny(bundle, secretApps):
 		return risk{unclear, "This app holds passwords"}
 	}

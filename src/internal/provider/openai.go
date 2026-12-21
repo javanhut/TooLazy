@@ -44,6 +44,8 @@ func (c *openAIChat) add(message map[string]any) { c.messages = append(c.message
 
 func (c *openAIChat) Say(text string) { c.add(map[string]any{"role": "user", "content": text}) }
 
+func (c *openAIChat) Think(effort string) { c.effort = effort }
+
 func (c *openAIChat) Cut(said string) {
 	if said = strings.TrimSpace(said); said != "" {
 		c.add(map[string]any{"role": "assistant", "content": said})

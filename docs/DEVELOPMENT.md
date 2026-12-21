@@ -13,6 +13,7 @@ Objective-C source is under `src/`. Run Go commands from the root.
 | `src/internal/provider` | Conversations with model servers: OpenAI's format and Anthropic's, and where a model runs. |
 | `src/internal/session` | How the person steers: tasks, notes, pause and stop. |
 | `src/internal/voice` | Listening, and speaking replies. |
+| `src/internal/control` | The socket on which the menu bar app sees and changes settings. `live.go` in `src/cmd/toolazy` carries them out. |
 | `src/internal/avatar` | The sloth on the screen. |
 | `src/internal/mcp` | The MCP server. |
 | `src/internal/permission` | Asking for macOS permissions. |
@@ -24,6 +25,9 @@ Objective-C source is under `src/`. Run Go commands from the root.
 | `src/internal/mac` | Everything native: Objective-C, cgo and `Info.plist`. |
 | `src/internal/fixture` | The small app that the live tests control. |
 
+`menubar/` is the menu bar app, a module of its own: `go build ./...` and `go test ./...`
+at the root leave it out. See [its README](../menubar/README.md).
+
 Two rules keep this free of import cycles:
 
 - Only `src/cmd/toolazy` imports `desktop`. The full-stack tests depend on it.
@@ -34,7 +38,12 @@ Two rules keep this free of import cycles:
 ```sh
 imlazy build      # or: go build -o toolazy ./src/cmd/toolazy
 imlazy install    # or: sh scripts/install.sh
+imlazy menubar    # or: sh menubar/build.sh open
 ```
+
+`scripts/identity.sh` picks the signing key for every script that builds an app, so
+macOS permissions survive rebuilds. Without a key they stop; `sh scripts/dev-key.sh`
+makes one.
 
 Run from a terminal or an AI app, the installed app starts itself over first thing
 (`mac.BecomeItself`), as the same process, so that macOS gives permissions to it and

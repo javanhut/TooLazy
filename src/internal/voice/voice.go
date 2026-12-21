@@ -55,6 +55,8 @@ type Voice struct {
 	// OnScreenOnly shows answers without scheduling synthesis.
 	OnScreenOnly bool
 	displayed    strings.Builder
+	// aloudNext, unless nil, is what SetAloud wants from the next reply on.
+	aloudNext *bool
 	// switching is held while the microphone is being turned on or off.
 	switching sync.Mutex
 
@@ -139,6 +141,37 @@ func (v *Voice) SetListening(on bool) error {
 	return nil
 }
 
+// SetAloud turns speaking replies on or off, from the next reply on. Off also ends
+// what's being spoken. The microphone starts over, because its echo cancelling
+// depends on whether anything is played.
+func (v *Voice) SetAloud(on bool) error {
+	v.switching.Lock()
+	defer v.switching.Unlock()
+	if !on {
+		v.Hush()
+	}
+	v.mu.Lock()
+	v.aloudNext = &on
+	listening := v.on
+	v.mu.Unlock()
+	if !listening {
+		return nil
+	}
+	v.Ear.Close()
+	echoes, err := v.Ear.Open()
+	v.mu.Lock()
+	v.on, v.echoes = err == nil, echoes
+	v.round++
+	round := v.round
+	v.mu.Unlock()
+	if err != nil {
+		v.Session.SetMicrophone(false)
+		return err
+	}
+	go v.run(round)
+	return nil
+}
+
 // Listening is whether the microphone is on.
 func (v *Voice) Listening() bool {
 	v.mu.Lock()
@@ -182,6 +215,9 @@ func (v *Voice) Say(text string) {
 func (v *Voice) Begin() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.aloudNext != nil {
+		v.AloudAlways, v.OnScreenOnly, v.aloudNext = *v.aloudNext, !*v.aloudNext, nil
+	}
 	v.displayed.Reset()
 	v.earlier = append(v.earlier, v.sentences...)
 	v.earlier = v.earlier[max(0, len(v.earlier)-20):]

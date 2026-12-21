@@ -44,6 +44,12 @@ func (w Widget) c() (state C.tl_widget_state, free func()) {
 // its text field.
 func ShowWidget(canListen, canAsk bool) { C.tl_widget_init(flag(canListen), flag(canAsk)) }
 
+// SetWidgetVisible hides the widget or brings it back, once it's there.
+func SetWidgetVisible(visible bool) { C.tl_widget_show(flag(visible)) }
+
+// WidgetVisible is whether it's showing. The person can hide it at any time.
+func WidgetVisible() bool { return C.tl_widget_visible() != 0 }
+
 // SetWidget updates it.
 func SetWidget(widget Widget) {
 	state, free := widget.c()

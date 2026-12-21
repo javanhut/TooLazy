@@ -73,6 +73,9 @@ func RefreshScreen(apps Apps) error {
 	return nil
 }
 
+// StopScreen ends the capture and forgets the newest picture.
+func StopScreen() { C.tl_screen_stop() }
+
 // Frame copies the newest picture, or returns nil if there is none yet.
 func Frame(width, height int) *image.RGBA {
 	if width <= 0 || height <= 0 {

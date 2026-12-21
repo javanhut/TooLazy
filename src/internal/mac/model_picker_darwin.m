@@ -2,6 +2,12 @@
 #include <string.h>
 #include "tl_internal.h"
 
+void tl_remember_model(const char *model) {
+    @autoreleasepool {
+        [NSUserDefaults.standardUserDefaults setObject:[NSString stringWithUTF8String:model] forKey:@"model"];
+    }
+}
+
 char *tl_choose_model(const char *host, const char *models, const char *current) {
     __block char *chosen = NULL;
     tl_on_main(^{

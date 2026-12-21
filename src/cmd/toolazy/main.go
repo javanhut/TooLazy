@@ -20,6 +20,7 @@ import (
 
 	"toolazy/src/internal/agent"
 	"toolazy/src/internal/avatar"
+	controlled "toolazy/src/internal/control"
 	"toolazy/src/internal/desktop"
 	"toolazy/src/internal/keyboard"
 	"toolazy/src/internal/mac"
@@ -128,8 +129,7 @@ func parseCommand(arguments []string) (command, error) {
 		case "--model":
 			parsed.model = value
 		case "--base-url":
-			address, err := url.Parse(value)
-			if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" {
+			if !validURL(value) {
 				return parsed, notice.Errorf("Not a valid URL: %s", value)
 			}
 			parsed.baseURL = value
@@ -288,6 +288,9 @@ func doctor(request, voice bool) int {
 	return 1
 }
 
+// errNotLocal is for a model that --local rules out.
+var errNotLocal = notice.Errorf("You asked for --local, so nothing was sent.")
+
 // settle checks that the chosen model can do the job and may be used, and tells
 // the person where it runs.
 func settle(ctx context.Context, parsed *command) error {
@@ -298,7 +301,7 @@ func settle(ctx context.Context, parsed *command) error {
 	parsed.where, parsed.away = home.Text, home.Locality != provider.OnThisMac
 	notice.Logf("%s.", home.Text)
 	if parsed.local && home.Locality != provider.OnThisMac {
-		return notice.Errorf("You asked for --local, so nothing was sent.")
+		return errNotLocal
 	}
 	images, err := home.Suits(parsed.model)
 	if err != nil {
@@ -324,15 +327,24 @@ type brain struct {
 	chat provider.Provider
 }
 
-// prepare starts a conversation with a model, if it can do the job and may be used.
-// asked is what the person asked for, before settling on any model.
-func prepare(ctx context.Context, asked command, model string, requests *int) (*brain, error) {
+// fit is the command with the options that suit a model, if it can do the job and may
+// be used. asked is what the person asked for, before settling on any model.
+func fit(ctx context.Context, asked command, model string) (command, error) {
 	asked.model = model
 	if err := settle(ctx, &asked); err != nil {
-		return nil, err
+		return asked, err
 	}
 	if asked.opened && asked.effort == "" && !asked.away {
 		asked.effort = "none"
+	}
+	return asked, nil
+}
+
+// prepare starts a conversation with a model that fits.
+func prepare(ctx context.Context, asked command, model string, requests *int) (*brain, error) {
+	asked, err := fit(ctx, asked, model)
+	if err != nil {
+		return nil, err
 	}
 	chat, err := provider.New(asked.provider, asked.baseURL, model, asked.effort, requests)
 	if err != nil {
@@ -384,14 +396,28 @@ func serveMCP(parsed command) {
 	// There's no task of ours to end, so after a stop the next step has to ask.
 	go control.Obey(mac.StopUser, func() {}, func() {})
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
+	settings := newLive(controlled.MCP, parsed, brain{command: parsed}, control)
+	settings.halt = mac.StopUser
+	settings.startWidget = func() {
+		mac.ShowWidget(false, false)
+		go (&avatar.Avatar{Session: control}).Run(mac.SetWidget)
+	}
+	defer settings.listen()()
+	limits := parsed.options
 	// AI apps start their servers long before they need them, if ever. So nothing
 	// shows up and macOS asks nothing until the first call.
 	var first sync.Once
 	call := func(name string, arguments map[string]any) tool.Result {
+		if now, changed := settings.take(); changed {
+			limit(engine, limits, now.options)
+			if now.options.Images != limits.Images || now.options.Grid != limits.Grid {
+				engine.Serve(now.options.Images, now.options.Grid)
+			}
+			limits = now.options
+		}
 		first.Do(func() {
-			if !parsed.noWidget {
-				mac.ShowWidget(false, false)
-				go (&avatar.Avatar{Session: control}).Run(mac.SetWidget)
+			if settings.wantsWidget() {
+				settings.ShowWidget(true)
 			}
 			go permission.SetUp(permission.Mac{}, permission.ToAct, 2*time.Minute, func(text string) { notice.Logf("%s", text) })
 		})
@@ -401,7 +427,16 @@ func serveMCP(parsed command) {
 }
 
 func runTasks(parsed command) error {
-	direct := parsed.direct
+	direct, mode := parsed.direct, controlled.Run
+	if direct {
+		mode = controlled.Direct
+	}
+	folder, err := supportFolder()
+	if parsed.opened && err == nil {
+		if parsed, err = remembered(folder, parsed); err != nil {
+			notice.Logf("Couldn't use the settings from last time: %v.", err)
+		}
+	}
 	if !direct && parsed.model == "" {
 		model, err := chooseModel(parsed, "")
 		if err != nil {
@@ -413,16 +448,15 @@ func runTasks(parsed command) error {
 		}
 	}
 	requests := 0
-	asked := parsed
-	var chat provider.Provider
+	asked, first := parsed, &brain{command: parsed}
 	if direct {
 		notice.Logf("Direct desktop control. Try “open Raven Terminal”, “new tab”, “type hello” or “read my screen”.")
 	} else {
-		first, err := prepare(context.Background(), asked, parsed.model, &requests)
-		if err != nil {
+		var err error
+		if first, err = prepare(context.Background(), asked, parsed.model, &requests); err != nil {
 			return err
 		}
-		parsed, chat = first.command, first.chat
+		parsed = first.command
 	}
 	mac.ShowStatus(true, !direct)
 	control := session.New(mac.SetStatus)
@@ -432,12 +466,23 @@ func runTasks(parsed command) error {
 	voice := &voice.Voice{Ear: audio, Mouth: audio, Session: control, AloudAlways: parsed.speak, OnScreenOnly: !parsed.speak}
 	sloth := &avatar.Avatar{Session: control, Voice: voice}
 	voice.Caption = sloth.Caption
-	if !parsed.noWidget {
+	settings := newLive(mode, asked, *first, control)
+	settings.requests, settings.voice, settings.audio, settings.sloth = &requests, voice, audio, sloth
+	settings.suggest = mac.RememberModel
+	var ready atomic.Bool
+	settings.startWidget = func() {
 		// Show the sloth during setup without queuing microphone clicks
 		// that could turn listening back off as soon as it starts.
-		mac.ShowWidget(false, false)
+		mac.ShowWidget(ready.Load(), ready.Load())
 		go sloth.Run(mac.SetWidget)
 	}
+	if parsed.opened {
+		settings.remember = func(now controlled.Settings) error { return remember(folder, now) }
+	}
+	if !parsed.noWidget {
+		settings.ShowWidget(true)
+	}
+	defer settings.listen()()
 	asking := func(text string) {
 		control.Doing(session.Asking)
 		notice.Logf("%s", text)
@@ -460,44 +505,35 @@ func runTasks(parsed command) error {
 		sloth.Caption(parsed.where + ".")
 	}
 
-	// The model chosen meanwhile takes over with the next task.
-	var next atomic.Pointer[brain]
 	var choosing sync.Mutex
-	current := parsed.model
 	switchModel := func() {
 		if !choosing.TryLock() {
 			return // the question is already on the screen
 		}
 		defer choosing.Unlock()
-		model, err := chooseModel(asked, current)
-		if err == nil && (model == "" || model == current) {
+		using := settings.settings()
+		model, err := chooseModel(asked.with(using), using.Model)
+		if err == nil && (model == "" || model == using.Model) {
 			return
 		}
-		var chosen *brain
 		if err == nil {
-			chosen, err = prepare(context.Background(), asked, model, &requests)
+			// Along with its server, in case that changed while the person chose.
+			err = settings.Set(changeOf(map[string]any{"model": model, "provider": using.Provider, "base_url": using.BaseURL}))
 		}
 		if err != nil {
-			mac.Alert(fmt.Sprintf("Still using %s. %v", current, err))
-			return
+			mac.Alert(fmt.Sprintf("Still using %s. %v", settings.settings().Model, err))
 		}
-		next.Store(chosen)
-		current = model
-		when := "Switched models."
-		if _, working, _ := control.Now(); working {
-			when = "Switching after this task."
-		}
-		sloth.Caption(when + " " + chosen.where + ".")
 	}
 	go control.Obey(func() {}, sloth.ToggleMicrophone, switchModel)
-	if !parsed.noWidget {
+	ready.Store(true)
+	if settings.wantsWidget() {
 		mac.ShowWidget(true, true)
 	}
 	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
 	if !parsed.noWidget {
 		engine.Reading = func(text string) { notice.Logf("%s", text) }
 	}
-	worker := agent.New(chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
+	worker := agent.New(first.chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
 		return desktop.CallTool(engine, name, arguments)
 	})
 	worker.Session, worker.Speaker = control, voice
@@ -511,10 +547,21 @@ func runTasks(parsed command) error {
 	if direct {
 		quick = engine.Direct
 	}
-	err := agent.Work(worker, control, parsed.metrics, func(task string) (string, bool, error) {
-		if chosen := next.Swap(nil); chosen != nil {
-			worker.Switch(chosen.chat, chosen.model)
-			engine.Serve(chosen.options.Images, chosen.options.Grid)
+	using := *first
+	err = agent.Work(worker, control, parsed.metrics, func(task string) (string, bool, error) {
+		if now, changed := settings.take(); changed {
+			limit(engine, using.options, now.options)
+			if now.chat != using.chat {
+				worker.Switch(now.chat, now.model)
+			}
+			if now.chat != using.chat || now.options.Images != using.options.Images || now.options.Grid != using.options.Grid {
+				engine.Serve(now.options.Images, now.options.Grid)
+			}
+			if now.chat != nil {
+				now.chat.Think(now.effort)
+			}
+			worker.Limit(now.maxTurns)
+			using = now
 		}
 		return quick(task)
 	}, voice.Say)

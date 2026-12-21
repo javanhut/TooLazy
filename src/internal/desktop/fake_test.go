@@ -127,6 +127,8 @@ func (f *fakeMac) Displays() []mac.Display { return f.displays }
 
 func (f *fakeMac) RefreshScreen(mac.Apps) error { return nil }
 
+func (f *fakeMac) StopScreen() { f.started, f.frame = mac.Display{}, nil }
+
 func (f *fakeMac) StartScreen(display mac.Display, _ mac.Apps, width, height int) error {
 	if f.started != display {
 		f.started, f.frame = display, image.NewRGBA(image.Rect(0, 0, width, height))

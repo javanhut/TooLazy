@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,5 +90,22 @@ func TestSwitchStartsAfresh(t *testing.T) {
 	messages := (*after)[0]["messages"].([]any)
 	if len(messages) != 2 || messages[1].(map[string]any)["content"] != "two" { // after the system prompt
 		t.Errorf("the second got %v", messages[1:])
+	}
+}
+
+// TestLimitAndThink checks settings that change between tasks, in one conversation.
+func TestLimitAndThink(t *testing.T) {
+	a, requests := fakeModel(t, 3, screenshot, reply{200, doneReply}, reply{200, toolCallReply})
+	if _, err := a.Run(context.Background(), "one"); err != nil {
+		t.Fatal(err)
+	}
+	a.chat.Think("high")
+	a.Limit(1)
+	if _, err := a.Run(context.Background(), "two"); err == nil || a.Last.Outcome != "turn limit" {
+		t.Errorf("got %v, %+v", err, a.Last)
+	}
+	if first, second := (*requests)[0], (*requests)[1]; first["reasoning_effort"] == "high" || second["reasoning_effort"] != "high" ||
+		len(second["messages"].([]any)) <= len(first["messages"].([]any)) {
+		t.Errorf("got %v, then %v", first, second)
 	}
 }

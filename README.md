@@ -7,7 +7,8 @@ Lets any AI see and control your Mac, in the spirit of OpenAI's Skydive. One nat
 You need macOS 14 or later, Go 1.23 or later, and Apple's Command Line Tools (`xcode-select --install`).
 
 ```sh
-imlazy install    # or: sh scripts/install.sh
+sh scripts/dev-key.sh    # once per Mac; see "Keep the permissions" below
+imlazy install           # or: sh scripts/install.sh
 toolazy doctor --request
 ```
 
@@ -15,7 +16,23 @@ This puts `TooLazy.app` in `/Applications` (or `~/Applications` if you can't wri
 
 Open it from Finder or Spotlight like any other app: it asks which of your Ollama models to use, and starts listening. Cloud models are in the list too; with one of them, what TooLazy sees and hears goes to Ollama's servers, and the screen says so. Models on your Mac answer without thinking first, to keep them quick. It has no Dock icon. The sloth and the menu bar item are where you find it, and the menu has **Switch Model…** and **Quit TooLazy**.
 
-Installed like this, TooLazy has macOS permissions of its own. It signs with the first Apple certificate in your keychain, else the local key from `scripts/dev-key.sh`, or the one in `TOOLAZY_SIGN_IDENTITY`. Without any, macOS takes every changed build for another app, so the installer clears the old permissions and you give them again.
+Installed like this, TooLazy has macOS permissions of its own.
+
+### Keep the permissions between builds
+
+macOS ties Accessibility and Screen Recording to the key an app is signed with. Signed with the same key, a new build is the same app to macOS and keeps what you allowed. You set this up once:
+
+1. Run `sh scripts/dev-key.sh`. It makes a signing key, valid for ten years, in your login keychain. It can't be exported from there, and nothing else on your Mac starts to trust it. If you have one already, it says so and does nothing.
+2. Run `imlazy install`. If macOS asks whether `codesign` may use the key, enter your password and choose **Always Allow**.
+3. Allow Accessibility and Screen Recording when TooLazy asks. If the list already has a TooLazy from before you had the key, remove that first with the minus button.
+
+After that, build as often as you like. A few things do make macOS ask again:
+
+- Another key: a new Mac, a deleted key, or another choice in `TOOLAZY_SIGN_IDENTITY`. The scripts use the local key first, then an Apple certificate, and stop if there's neither. `TOOLAZY_SIGN_IDENTITY=-` builds without a key, and doesn't keep permissions.
+- Another app: **TooLazy** (installed) and **TooLazy Dev** (`imlazy run`) each need their permissions once. The menu bar app needs none.
+- macOS itself, which may now and then ask you to confirm Screen Recording for any app. Signing doesn't change that.
+
+To see what an app is signed with, run `codesign -d -r- /Applications/TooLazy.app`. The `certificate leaf` should stay the same from build to build.
 
 `imlazy build` (or `go build -o toolazy ./src/cmd/toolazy`) only makes a plain `./toolazy`. macOS gives its permissions to the app that _starts_ it, such as your terminal, and so to everything else you start from there.
 
@@ -68,7 +85,7 @@ TOOLAZY_API_KEY=... toolazy run --base-url https://example.com/v1 --model some-m
 
 There's no list of supported models. A model needs **tool calling**, or it can't do anything. Without **vision** it works from the list of what's on the screen. Ollama and llama.cpp say what a model can do, and TooLazy adjusts or refuses; with other servers, use `--no-images` for a model without vision. Models that give positions from 0 to 1000 need `--grid`, or their clicks land in the wrong place. For Qwen 3 models in Ollama, under any name, it turns itself on. Gemini models need the option.
 
-To change models while it runs, choose **Switch Model…** in the menu bar. The new one starts a fresh conversation with the next task; a task that's running is finished by the old one. In the terminal, `--local` still holds. The list leaves out models that Ollama says can't call tools or are for speech.
+To change models while it runs, choose **Switch Model…** in the menu bar, or use the [menu bar app](#the-menu-bar-app). The new one starts a fresh conversation with the next task; a task that's running is finished by the old one. In the terminal, `--local` still holds. The list leaves out models that Ollama says can't call tools or are for speech.
 
 TooLazy says where the model runs before it starts, and never switches to another server by itself. Ollama models ending in `cloud` don't run on your Mac.
 
@@ -92,15 +109,17 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 | `--grid`         | For models that give positions from 0 to 1000. On by itself for Qwen 3 models in Ollama.    |
 | `--metrics FILE` | Add a line of JSON per task: time, calls, failures, outcome. Nothing about the task itself. |
 
+### The menu bar app
+
+`imlazy menubar-install` (or `sh menubar/build.sh install`) adds a second app, with the sloth as its icon. It shows the settings of the TooLazy that's running and changes them live: model, server, thinking, allowed apps, display, microphone, spoken replies and more. What a task depends on changes once that task is done. [More about it](menubar/README.md).
+
 ### Voice
 
 From the checkout, `imlazy run` builds and starts `.build/TooLazy Dev.app` with the microphone on. Give **TooLazy Dev** Accessibility, Microphone and Screen Recording access. The development app has separate permissions from the installed app. The script reuses the signed app when the Go build ID, metadata and signer match. To start with the microphone off and choose a model, use `sh scripts/run.sh run`.
 
 The development launcher uses local `ornith-1.5:9b` through Ollama. Create its smaller context profile once with `ollama create toolazy-ornith:16k -f scripts/Modelfile`. This reserves less memory for the planner while the microphone and transcription model are running. Describe the outcome you want in your own words. Simple shortcuts run immediately. For other requests the model can inspect the screen, choose actions and check their results. Use `imlazy run -- --model NAME` for another local model or `sh scripts/run.sh run --direct` for keyboard-only commands with no planner.
 
-To keep permissions across source edits, run `sh scripts/dev-key.sh` once if you have no Apple signing identity. It creates a non-exportable local signing key in your login keychain without changing system trust. The first launch with the new signature needs fresh approval. If the old Accessibility entry is still checked, remove it and drag in the new app. Keep the key for subsequent builds.
-
-The development launcher uses `TOOLAZY_SIGN_IDENTITY` if set, then the dedicated local key, then an Apple development or distribution identity. With none available, it falls back to ad-hoc signing and changed builds can require permission again.
+It's signed like the installed app, so its permissions [last between builds](#keep-the-permissions-between-builds) too.
 
 Voice uses Ollama at `127.0.0.1:11434` independently of the chat provider. Run `ollama pull phonon` for speech output and `ollama pull lfm3-audio` for transcription. Apple Dictation, Siri and Speech Recognition permission are unnecessary.
 

@@ -86,6 +86,23 @@ func (d *Desktop) Serve(images, grid bool) {
 	d.last, d.refused = observation{number: d.last.number}, nil
 }
 
+// Limit changes which apps the AI can see and use; none means all. Call it between
+// tasks. The capture starts over, because its last picture may show an app that's
+// off limits now.
+func (d *Desktop) Limit(apps []string) {
+	d.options.Apps = apps
+	d.host.StopScreen()
+	d.streaming = false
+	d.last, d.refused = observation{number: d.last.number}, nil
+}
+
+// UseDisplay goes on with another display, counted from 1, or with the main one for
+// 0. Call it between tasks.
+func (d *Desktop) UseDisplay(display int) {
+	d.options.Display, d.screen = display, Screen{}
+	d.last, d.refused = observation{number: d.last.number}, nil
+}
+
 // MARK: Tools
 
 // See describes the screen as it is now. display picks another one, unless it's 0.

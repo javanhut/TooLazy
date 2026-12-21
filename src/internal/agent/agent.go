@@ -95,6 +95,9 @@ func New(chat provider.Provider, model string, requests *int, maxTurns int, call
 // tasks.
 func (a *Agent) Switch(chat provider.Provider, model string) { a.chat, a.model = chat, model }
 
+// Limit changes how many model calls a task may take. Call it between tasks.
+func (a *Agent) Limit(turns int) { a.maxTurns = turns }
+
 // Run works on one task until the model stops calling tools, or ctx ends.
 func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 	began := time.Now()

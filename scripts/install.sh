@@ -3,10 +3,10 @@
 # there, with a toolazy command in Go's bin directory. As an app it gets macOS permissions of its own, instead of sharing those
 # of the terminal or AI app that starts it.
 #
-# TOOLAZY_SIGN_IDENTITY picks the certificate to sign with. By default that's the first
-# one from Apple in your keychain, else the local one from scripts/dev-key.sh.
+# scripts/identity.sh says what it's signed with.
 set -eu
 cd "$(dirname "$0")/.."
+identity=$(sh scripts/identity.sh)
 
 home="$HOME/Applications/TooLazy.app"
 app="/Applications/TooLazy.app"
@@ -25,15 +25,7 @@ go build -o "$contents/MacOS/toolazy" ./src/cmd/toolazy
 cp src/internal/mac/Info.plist "$contents/Info.plist"
 cp src/internal/mac/AppIcon.icns "$contents/Resources/"
 
-identity=${TOOLAZY_SIGN_IDENTITY:-}
-if [ -z "$identity" ]; then
-    identity=$(security find-identity -v -p codesigning | awk '/"(Developer ID Application|Apple Development): /{print $2; exit}')
-fi
-if [ -z "$identity" ]; then
-    # Not a trusted root, so it isn't among the valid ones. macOS still knows it again.
-    identity=$(security find-identity -p codesigning | awk '/"TooLazy Dev Local Signing"/{print $2; exit}')
-fi
-codesign --force --timestamp=none --sign "${identity:--}" "$build/TooLazy.app"
+codesign --force --timestamp=none --sign "$identity" "$build/TooLazy.app"
 
 # What macOS recognizes an app by: its certificate, or without one this exact build.
 identity_of() { codesign -d -r- "$1" 2>/dev/null || true; }
@@ -69,7 +61,7 @@ if [ "$before" != "$after" ]; then
 TooLazy needs your permission. When it starts, it opens System Settings and
 shows its icon: drag that into the list. To do it now, run: toolazy doctor --request
 END
-    if [ -z "$identity" ]; then
+    if [ "$identity" = - ]; then
         echo "To make it last across builds, run scripts/dev-key.sh once and install again."
     fi
 fi

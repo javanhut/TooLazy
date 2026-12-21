@@ -261,6 +261,17 @@ int tl_screen_refresh(const int *pids, int count, char *error, int capacity) {
     }
 }
 
+void tl_screen_stop(void) {
+    @autoreleasepool {
+        pthread_mutex_lock(&gLock);
+        SCStream *stream = [[gStream retain] autorelease];
+        pthread_mutex_unlock(&gLock);
+        if (stream == nil) return;
+        forget_stream(stream);
+        [stream stopCaptureWithCompletionHandler:nil];
+    }
+}
+
 int tl_screen_copy(unsigned char *dst, int width, int height) {
     if (dst == NULL) return 0;
     pthread_mutex_lock(&gLock);

@@ -38,6 +38,14 @@ type span struct {
 	start, end    int64
 }
 
+// SetListenOnly says whether the device is only for listening. It counts from the
+// next Open.
+func (l *Local) SetListenOnly(only bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ListenOnly = only
+}
+
 func (l *Local) Open() (bool, error) {
 	if !permission.SetUp(permission.Mac{}, permission.ToListen, 2*time.Minute, func(s string) { notice.Logf("%s", s) }) {
 		return false, fmt.Errorf("voice needs Microphone access")

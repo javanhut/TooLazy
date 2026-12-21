@@ -50,9 +50,21 @@ run.windows = ["go build -o toolazy.exe ./src/cmd/toolazy"]
 desc = "Install TooLazy as an app with its own permissions, and the toolazy command"
 run.darwin = ["sh scripts/install.sh"]
 
+[commands.menubar]
+desc = "Build the menu bar app and open it"
+run.darwin = ["sh menubar/build.sh open"]
+
+[commands.menubar-install]
+desc = "Install the menu bar app and open it"
+run.darwin = ["sh menubar/build.sh install"]
+
+[commands.menubar-test]
+desc = "Test the menu bar app"
+run.darwin = ["cd menubar && go vet ./... && go test -race ./..."]
+
 [commands.fmt]
 desc = "Format Go source files"
-run = ["go fmt ./..."]
+run = ["go fmt ./...", "gofmt -w menubar"]
 
 [commands.fix]
 desc = "Apply Go fixes to packages"

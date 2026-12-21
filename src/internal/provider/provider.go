@@ -54,6 +54,9 @@ type Provider interface {
 	Reply(ctx context.Context, heard func(text string)) (Turn, error)
 	// Cut adds as much of an interrupted reply as the person got to hear.
 	Cut(said string)
+	// Think sets how hard the model thinks from the next reply on. "" leaves it to
+	// the server.
+	Think(effort string)
 }
 
 // Turn is what a model said and wants done.

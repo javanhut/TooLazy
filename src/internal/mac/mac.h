@@ -195,6 +195,8 @@ void tl_user_resume(void);
 int tl_screen_start(uint32_t display, const int *pids, int count, int width, int height, char *error, int capacity);
 // Re-reads running apps, needed after one launches while capturing. 1 on success.
 int tl_screen_refresh(const int *pids, int count, char *error, int capacity);
+// Stops streaming and drops the newest frame, so nothing captured so far is used again.
+void tl_screen_stop(void);
 // Copies the newest frame into dst as tightly packed RGBA. 1 on success, 0 if
 // there is none of that size.
 int tl_read_pixels(const unsigned char *data, int length, char *out, int capacity);

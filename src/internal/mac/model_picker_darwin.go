@@ -2,12 +2,20 @@ package mac
 
 // #include <stdlib.h>
 // char *tl_choose_model(const char *host, const char *models, const char *current);
+// void tl_remember_model(const char *model);
 import "C"
 
 import (
 	"strings"
 	"unsafe"
 )
+
+// RememberModel has ChooseModel suggest a model the next time TooLazy starts.
+func RememberModel(model string) {
+	name := C.CString(model)
+	defer C.free(unsafe.Pointer(name))
+	C.tl_remember_model(name)
+}
 
 // ChooseModel returns the selected or manually entered ID, or "" on cancel.
 // current is the model in use, or "" at the start.

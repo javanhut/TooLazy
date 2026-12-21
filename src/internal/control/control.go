@@ -1,0 +1,195 @@
+// Package control lets the person's other programs, such as the menu bar app, see
+// and change the settings of a running TooLazy.
+//
+// Each TooLazy listens on a Unix socket of its own, in a folder that only the
+// person's account can open. A connection carries one request and one response, each
+// a line of JSON. There's no way to give tasks or to answer approvals here.
+package control
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"toolazy/src/internal/wire"
+)
+
+// Settings is everything that can change while TooLazy runs.
+type Settings struct {
+	Provider string `json:"provider"`
+	BaseURL  string `json:"base_url"`
+	Model    string `json:"model"`
+	// Local refuses models that don't provably run on this Mac.
+	Local bool `json:"local"`
+	// Effort is how hard the model thinks. "" leaves it to TooLazy.
+	Effort   string `json:"effort"`
+	MaxTurns int    `json:"max_turns"`
+	Images   bool   `json:"images"`
+	Grid     bool   `json:"grid"`
+	// Apps, if not empty, are the only ones the AI can see and use.
+	Apps []string `json:"apps"`
+	// Display is counted from 1. 0 means the main one.
+	Display    int  `json:"display"`
+	Speak      bool `json:"speak"`
+	Widget     bool `json:"widget"`
+	Microphone bool `json:"microphone"`
+}
+
+// Mode is what a TooLazy is running for, which decides what can be set.
+type Mode string
+
+const (
+	Run    Mode = "run"    // with a model of its own
+	Direct Mode = "direct" // plain commands, without a model
+	MCP    Mode = "mcp"    // for another AI app
+)
+
+// State is what a TooLazy is doing, and its settings.
+type State struct {
+	PID      int    `json:"pid"`
+	Mode     Mode   `json:"mode"`
+	Opened   bool   `json:"opened"` // as an app, so changes are remembered
+	Activity string `json:"activity"`
+	Paused   bool   `json:"paused"`
+	// Waiting is whether changes wait for the current task to end.
+	Waiting bool `json:"waiting"`
+	// Where says where the model runs, for the person to read.
+	Where    string   `json:"where"`
+	Settings Settings `json:"settings"`
+	// Sees and OnGrid are what became of Images and Grid with this model.
+	Sees     bool     `json:"sees"`
+	OnGrid   bool     `json:"on_grid"`
+	Displays []string `json:"displays"`
+}
+
+// Server is a model server to list the models of.
+type Server struct {
+	Provider string `json:"provider"`
+	BaseURL  string `json:"base_url"`
+	Local    bool   `json:"local"`
+}
+
+// Request asks for one of these things. An empty one only asks for the state.
+type Request struct {
+	// Set holds the Settings to change, and leaves out the rest.
+	Set json.RawMessage `json:"set,omitempty"`
+	// Do is pause, resume or stop.
+	Do     string  `json:"do,omitempty"`
+	Models *Server `json:"models,omitempty"`
+}
+
+// Response has the state after the request, also if that failed.
+type Response struct {
+	State  State    `json:"state"`
+	Models []string `json:"models,omitempty"`
+	Error  string   `json:"error,omitempty"`
+}
+
+// Owner is the TooLazy that's controlled. Its methods may be called at any time.
+type Owner interface {
+	State() State
+	Set(change json.RawMessage) error
+	Do(action string) error
+	Models(ctx context.Context, server Server) ([]string, error)
+}
+
+// Merge returns settings with a change applied to them.
+func Merge(settings Settings, change json.RawMessage) (Settings, error) {
+	settings.Apps = append([]string(nil), settings.Apps...) // or decoding would write into the original
+	decoder := json.NewDecoder(strings.NewReader(string(change)))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&settings)
+	return settings, err
+}
+
+const (
+	suffix = ".sock"
+	// requestMax is far more than any request needs.
+	requestMax = 64 << 10
+	patience   = 5 * time.Second
+)
+
+// Listen answers requests until close is called.
+func Listen(folder string, owner Owner) (close func(), err error) {
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return nil, err
+	}
+	// It may have been there already, with other permissions.
+	if err := os.Chmod(folder, 0o700); err != nil {
+		return nil, err
+	}
+	sweep(folder)
+	listener, err := net.Listen("unix", filepath.Join(folder, strconv.Itoa(os.Getpid())+suffix))
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			if err != nil {
+				time.Sleep(100 * time.Millisecond) // such as too many open files
+				continue
+			}
+			go serve(connection, owner)
+		}
+	}()
+	return func() { listener.Close() }, nil // which removes the file too
+}
+
+// sweep removes the sockets of processes that are gone, and one left by an earlier
+// process with our number.
+func sweep(folder string) {
+	paths, _ := filepath.Glob(filepath.Join(folder, "*"+suffix))
+	for _, path := range paths {
+		pid, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(path), suffix))
+		if err == nil && pid > 0 && (pid == os.Getpid() || errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)) {
+			os.Remove(path)
+		}
+	}
+}
+
+func serve(connection net.Conn, owner Owner) {
+	defer connection.Close()
+	connection.SetReadDeadline(time.Now().Add(patience))
+	line, err := bufio.NewReader(io.LimitReader(connection, requestMax)).ReadBytes('\n')
+	if err != nil {
+		return
+	}
+	data, err := wire.Encode(answer(line, owner))
+	if err != nil {
+		return
+	}
+	connection.SetWriteDeadline(time.Now().Add(patience))
+	connection.Write(append(data, '\n'))
+}
+
+func answer(line []byte, owner Owner) (response Response) {
+	var request Request
+	err := json.Unmarshal(line, &request)
+	switch {
+	case err != nil:
+	case request.Set != nil:
+		err = owner.Set(request.Set)
+	case request.Do != "":
+		err = owner.Do(request.Do)
+	case request.Models != nil:
+		response.Models, err = owner.Models(context.Background(), *request.Models)
+	}
+	if err != nil {
+		response.Error = err.Error()
+	}
+	response.State = owner.State()
+	return response
+}

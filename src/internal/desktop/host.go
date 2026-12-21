@@ -26,6 +26,8 @@ type host interface {
 	Displays() []mac.Display
 	StartScreen(display mac.Display, apps mac.Apps, width, height int) error
 	RefreshScreen(apps mac.Apps) error
+	// StopScreen ends the capture and forgets the last picture.
+	StopScreen()
 	Frame(width, height int) *image.RGBA
 	LastChange() time.Time
 
@@ -140,6 +142,8 @@ func (*MacHost) StartScreen(display mac.Display, apps mac.Apps, width, height in
 }
 
 func (*MacHost) RefreshScreen(apps mac.Apps) error { return mac.RefreshScreen(apps) }
+
+func (*MacHost) StopScreen() { mac.StopScreen() }
 
 func (*MacHost) Frame(width, height int) *image.RGBA { return mac.Frame(width, height) }
 

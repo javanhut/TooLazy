@@ -89,6 +89,8 @@ func textBlock(text string) map[string]any { return map[string]any{"type": "text
 
 func (c *claudeChat) Say(text string) { c.said = append(c.said, textBlock(text)) }
 
+func (c *claudeChat) Think(effort string) { c.effort = effort }
+
 func (c *claudeChat) Cut(said string) {
 	if said = strings.TrimSpace(said); said != "" {
 		c.messages = append(c.messages, map[string]any{"role": "assistant", "content": []any{textBlock(said)}})

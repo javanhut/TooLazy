@@ -93,7 +93,15 @@ func (a *Avatar) ToggleMicrophone() {
 	if a.Voice == nil {
 		return
 	}
-	on := !a.Voice.Listening()
+	a.SetMicrophone(!a.Voice.Listening())
+}
+
+// SetMicrophone turns listening on or off, and says so. It may have to wait for the
+// person's permission.
+func (a *Avatar) SetMicrophone(on bool) {
+	if a.Voice == nil || on == a.Voice.Listening() {
+		return
+	}
 	if on {
 		a.Caption("One moment…")
 	}

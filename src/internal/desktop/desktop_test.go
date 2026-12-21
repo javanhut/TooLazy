@@ -644,3 +644,59 @@ func TestServe(t *testing.T) {
 		t.Error("clicked on something it never saw")
 	}
 }
+
+// The AI mustn't loosen its own limits, or answer another TooLazy's questions.
+func TestOwnControlsAreOffLimits(t *testing.T) {
+	for _, bundle := range []string{"toolazy.menubar", "toolazy", "toolazy.dev"} {
+		fake := newFake()
+		fake.answer = allow
+		own := mac.App{PID: 400, Name: "TooLazy", Bundle: bundle}
+		fake.apps[400] = own
+		fake.hit = func(mac.Point, int) under {
+			return under{true, 400, mac.Control{Found: true, Role: "AXMenuItem", Label: "Any App"}, true}
+		}
+		desktop := bench(t, fake, Options{})
+		if text, ok := act(t, desktop, `[{"do":"click","x":500,"y":500}]`); ok || len(fake.did("click")) != 0 || len(fake.asked) != 0 {
+			t.Errorf("%s, click: %s, asked %q", bundle, text, fake.asked)
+		}
+		fake.front = own
+		desktop = bench(t, fake, Options{})
+		for _, steps := range []string{`[{"do":"key","keys":"return"}]`, `[{"do":"type","text":"x"}]`} {
+			if text, ok := act(t, desktop, steps); ok || len(fake.asked) != 0 {
+				t.Errorf("%s, %s: %s, asked %q", bundle, steps, text, fake.asked)
+			}
+		}
+	}
+}
+
+// A picture from before may show an app that's off limits now.
+func TestLimitForgetsTheOldPicture(t *testing.T) {
+	fake := newFake()
+	desktop := bench(t, fake, Options{Images: true})
+	if fake.frame == nil {
+		t.Fatal("there's no picture to forget")
+	}
+	desktop.Limit([]string{"Other"})
+	if fake.frame != nil || desktop.last.frame != nil || desktop.streaming {
+		t.Error("the old picture is still there")
+	}
+	if text, ok := act(t, desktop, `[{"do":"click","x":100,"y":100}]`); ok || len(fake.did("click")) != 0 {
+		t.Errorf("used an app that's off limits: %s", text)
+	}
+	desktop.Limit(nil)
+	if _, err := desktop.See(true, 0); err != nil || desktop.last.app != editor {
+		t.Errorf("without limits again: %+v, %v", desktop.last.app, err)
+	}
+}
+
+func TestUseDisplay(t *testing.T) {
+	fake := newFake()
+	fake.displays = append(fake.displays, mac.Display{ID: 2, Bounds: mac.Rect{X: 1000, W: 1000, H: 800}, Scale: 1})
+	desktop := bench(t, fake, Options{})
+	for display, want := range map[int]uint32{2: 2, 0: 1} {
+		desktop.UseDisplay(display)
+		if _, err := desktop.See(false, 0); err != nil || uint32(desktop.screen.Display.ID) != want {
+			t.Errorf("display %d: %+v, %v", display, desktop.screen.Display, err)
+		}
+	}
+}

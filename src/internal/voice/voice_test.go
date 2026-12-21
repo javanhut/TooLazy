@@ -189,3 +189,37 @@ func TestWhatIsHeardIsNotShown(t *testing.T) {
 		t.Errorf("queue %q", got)
 	}
 }
+
+// TestSetAloud turns speaking on and off while the microphone stays on.
+func TestSetAloud(t *testing.T) {
+	ear, mouth := &voicetest.Ear{}, &voicetest.Mouth{}
+	session := session.New(nil)
+	voice := &Voice{Ear: ear, Mouth: mouth, Session: session, OnScreenOnly: true}
+	if err := voice.SetListening(true); err != nil {
+		t.Fatal(err)
+	}
+	defer voice.SetListening(false)
+	voice.Say("Only shown.")
+	if mouth.Saying() {
+		t.Error("spoke too early")
+	}
+	if err := voice.SetAloud(true); err != nil || !voice.Listening() {
+		t.Fatalf("stopped listening: %v", err)
+	}
+	voice.Say("Now aloud.")
+	if !mouth.Saying() {
+		t.Error("doesn't speak")
+	}
+	if err := voice.SetAloud(false); err != nil || mouth.Saying() {
+		t.Errorf("goes on speaking: %v", err)
+	}
+	voice.Say("Only shown again.")
+	if mouth.Saying() {
+		t.Error("still speaks")
+	}
+	ear.Fails = errors.New("no microphone")
+	if err := voice.SetAloud(true); err == nil || voice.Listening() {
+		t.Error("a microphone that doesn't come back should be off")
+	}
+	ear.Fails = nil
+}
