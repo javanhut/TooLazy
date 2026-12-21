@@ -38,13 +38,16 @@ func TestCaptchaFound(t *testing.T) {
 	if found.area != (mac.Rect{X: 100, Y: 400, W: 260, H: 54}) {
 		t.Errorf("area %+v", found.area)
 	}
-	if found.passed(fake.elements) {
+	if found.passed(fake.elements, true) {
 		t.Error("passed before anyone did it")
 	}
 	ticked := append([]Element(nil), fake.elements...)
 	ticked[robotBox-1].Value = "1"
-	if !found.passed(ticked) || !found.passed(fake.elements[:5]) {
+	if !found.passed(ticked, false) || !found.passed(fake.elements[:5], true) {
 		t.Error("not passed once ticked, or once gone")
+	}
+	if found.passed(fake.elements[:5], false) || found.passed(nil, false) {
+		t.Error("passed because the list was cut short")
 	}
 	for _, text := range []string{"Verify you are human", "hCaptcha", "Are you a robot?"} {
 		if !captchaIn([]Element{{ID: 1, Role: roleText, Label: text}}).found {
@@ -201,5 +204,55 @@ func TestCaptchaWaitEnds(t *testing.T) {
 	d.session.Stop()
 	if got := <-done; got[1] != "false" || !strings.Contains(got[0], "stopped") {
 		t.Errorf("after a stop: %s", got[0])
+	}
+}
+
+// TestCaptchaMidBatch has an earlier step bring up a CAPTCHA the model hasn't seen.
+func TestCaptchaMidBatch(t *testing.T) {
+	fake := newFake()
+	d := bench(t, fake, Options{Images: true})
+	var once sync.Once
+	fake.onDo = func(what string) {
+		if strings.HasPrefix(what, "release") {
+			once.Do(func() {
+				fake.change(func() {
+					withCaptcha(fake)
+					fake.focused.Info.Frame = mac.Rect{X: 120, Y: 405, W: 100, H: 20}
+				})
+			})
+		}
+	}
+	done := handover(t, d, `[{"do":"click","id":1},{"do":"type","text":"hi"}]`)
+	waitFor(t, "waiting for the person", func() bool { doing, _, _ := d.session.Now(); return doing == session.Handing })
+	fake.change(func() { fake.elements = fake.elements[:5] })
+	if got := <-done; !strings.Contains(got[0], "only the user may do") || len(fake.did("type")) != 0 {
+		t.Errorf("typed into it: %s %q", got[0], fake.did(""))
+	}
+}
+
+// TestCaptchaIncompleteRead keeps waiting while what's on the screen can't be read
+// in full, unless the CAPTCHA itself is known to be gone.
+func TestCaptchaIncompleteRead(t *testing.T) {
+	fake := newFake()
+	withCaptcha(fake)
+	d := bench(t, fake, Options{Images: true})
+	all := fake.elements
+	done := handover(t, d, `[{"do":"handoff"}]`)
+	waitFor(t, "waiting", func() bool { doing, _, _ := d.session.Now(); return doing == session.Handing })
+	still := func(what string) {
+		t.Helper()
+		select {
+		case got := <-done:
+			t.Fatalf("%s ended it: %s", what, got[0])
+		case <-time.After(time.Second):
+		}
+	}
+	fake.change(func() { fake.unread = func() ([]Element, bool) { return nil, false } })
+	still("an app that doesn't answer")
+	fake.change(func() { fake.unread = func() ([]Element, bool) { return all[:5], true } })
+	still("a list cut short")
+	fake.change(func() { fake.elements = all[:5] }) // still cut short, but the box is gone
+	if got := <-done; got[1] != "true" {
+		t.Errorf("once gone from a long page: %s", got[0])
 	}
 }

@@ -25,6 +25,9 @@ type Window struct {
 	Width, Height int
 }
 
+// Opened, if set, is called after a window host starts and before it shows anything.
+var Opened func()
+
 func HostPath() string {
 	path := os.Getenv("TOOLAZY_OVERLAY_HOST")
 	if path == "" {
@@ -56,6 +59,9 @@ func start(args ...string) (*Window, error) {
 		return nil, errors.New("overlay unavailable. Check the host and compositor support")
 	}
 	win.Width, win.Height = int(dim[0]), int(dim[1])
+	if Opened != nil {
+		Opened()
+	}
 	return win, nil
 }
 func (w *Window) Close() {

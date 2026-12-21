@@ -160,6 +160,23 @@ func TestSketchBeside(t *testing.T) {
 	if text, ok := show(`{"place":{"name":"nowhere"},"shapes":[{"shape":"text","at":[0,0],"words":"x"}]}`); ok {
 		t.Error(text)
 	}
+	// An invalid replacement changes nothing, the name included.
+	for _, bad := range []string{
+		`{"place":{"name":"idea"},"shapes":[{"shape":"blob","at":[0,0]}]}`,
+		`{"place":{"beside":1,"name":"idea"},"shapes":[{"shape":"blob","at":[0,0]}]}`,
+		`{"place":{"beside":1,"name":"new"},"shapes":[{"shape":"blob","at":[0,0]}]}`,
+	} {
+		if text, ok := show(bad); ok || d.sketches["idea"] != area || len(d.sketches) != 1 || len(shown(d)) != 3 {
+			t.Errorf("%s: %s, sketches %+v", bad, text, d.sketches)
+		}
+	}
+	// A valid one can go in the same place, by its name alone.
+	if text, ok := show(`{"place":{"name":"idea"},"shapes":[{"shape":"text","at":[0,0],"words":"x"}]}`); !ok || d.sketches["idea"] != area || len(shown(d)) != 1 {
+		t.Errorf("replacing it by name: %s", text)
+	}
+	if text, ok := show(`{"shapes":[]}`); !ok || len(d.sketches) != 0 {
+		t.Errorf("after clearing: %s %+v", text, d.sketches)
+	}
 }
 
 // TestMockupOver draws a proposed look on top of what's there now.

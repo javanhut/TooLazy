@@ -2,6 +2,7 @@ package ink_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"testing"
@@ -72,5 +73,24 @@ func TestByHand(t *testing.T) {
 	scene.Clear()
 	if paper.Image.RGBAAt(900, 100).A != 0 {
 		t.Error("not cleared")
+	}
+}
+
+// TestStopWithoutAnimation stops a drawing that isn't animated part of the way.
+func TestStopWithoutAnimation(t *testing.T) {
+	r := ink.Rect{W: 1024, H: 768}
+	stopped, checks := errors.New("stopped"), 0
+	scene := ink.Scene{Bounds: r, Space: r, Host: &surface.Paper{Canvas: ink.New(r, 1)}, Check: func() error {
+		if checks++; checks > 3 {
+			return stopped
+		}
+		return nil
+	}}
+	var items []any
+	for y := 10.0; y <= 200; y += 10 {
+		items = append(items, map[string]any{"kind": "line", "points": []any{pair(10, y), pair(900, y)}})
+	}
+	if _, err := scene.Apply(map[string]any{"animate": false, "items": items}); !errors.Is(err, stopped) || checks != 4 {
+		t.Errorf("after %d checks: %v", checks, err)
 	}
 }

@@ -294,11 +294,10 @@ func (d *Scene) drawParts(parts []inkPart, animate bool) (int, error) {
 					}
 					reached = append(reached, piece.Points[1:]...)
 				}
-				if !animate || len(piece.Points) == 0 || time.Since(started) >= penTime {
-					continue
+				if animate && len(piece.Points) > 0 && time.Since(started) < penTime {
+					d.Host.ShowNib(true, piece.Points[len(piece.Points)-1], ink.Color)
+					time.Sleep(penFrame)
 				}
-				d.Host.ShowNib(true, piece.Points[len(piece.Points)-1], ink.Color)
-				time.Sleep(penFrame)
 				if err := d.check(); err != nil {
 					// Stopped: what's drawn stays, and is known, as far as it got.
 					kept := part

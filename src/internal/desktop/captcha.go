@@ -78,8 +78,8 @@ func union(a, b mac.Rect, both bool) mac.Rect {
 }
 
 // passed is whether a CAPTCHA is done, going by what's on the screen now: its box
-// is ticked, it says so, or it's gone.
-func (c captcha) passed(now []Element) bool {
+// is ticked, it says so, or it's gone. Only a complete list shows that it's gone.
+func (c captcha) passed(now []Element, complete bool) bool {
 	for _, element := range now {
 		if saysAny(element.Label+" "+element.Value, doneWords) {
 			return true
@@ -88,22 +88,51 @@ func (c captcha) passed(now []Element) bool {
 			return true
 		}
 	}
-	return !captchaIn(now).found
+	return complete && !captchaIn(now).found
 }
 
-// covers is whether a step would touch the CAPTCHA seen last.
+// readFully lists what's in an app now, and whether that's all of it. An app that
+// doesn't answer lists nothing, which says nothing about what it shows.
+func (d *Desktop) readFully(pid int) (found []Element, complete bool) {
+	found, truncated := d.host.Read(pid, d.screen.Bounds)
+	return found, !truncated && len(found) > 0
+}
+
+// captchaNow is the CAPTCHA in an app now. The one seen last still counts if not
+// everything could be read.
+func (d *Desktop) captchaNow(pid int) captcha {
+	found, complete := d.readFully(pid)
+	if shown := captchaIn(found); shown.found || complete {
+		return shown
+	}
+	return d.last.captcha
+}
+
+// coversCaptcha is whether a step would touch a CAPTCHA. It looks again each time,
+// as an earlier step may have brought one up.
 func (d *Desktop) coversCaptcha(step Step) bool {
-	shown := d.last.captcha
+	switch step.(type) {
+	case ClickStep, DragStep, TypeStep, KeyStep:
+	default:
+		return false
+	}
+	app, err := d.frontApp()
+	if err != nil {
+		return false // the step itself fails on that
+	}
+	shown := d.captchaNow(app.PID)
 	if !shown.found {
 		return false
 	}
 	on := func(target Target) bool {
 		if target.HasID {
-			element, ok := d.last.elements[target.ID]
-			return ok && (saysAny(element.Label+" "+element.Value, captchaWords) || shown.area.Contains(element.Frame.Mid()))
+			element := d.last.elements[target.ID]
+			if saysAny(element.Label+" "+element.Value, captchaWords) {
+				return true
+			}
 		}
-		space := d.modelSpace()
-		return shown.area.Contains(convert(mac.Point{X: target.X, Y: target.Y}, space, d.screen.Bounds))
+		at, err := d.locate(target) // where it is now
+		return err == nil && shown.area.Contains(at.point)
 	}
 	switch step := step.(type) {
 	case ClickStep:
@@ -111,10 +140,6 @@ func (d *Desktop) coversCaptcha(step Step) bool {
 	case DragStep:
 		return on(step.From) || on(step.To)
 	case TypeStep, KeyStep:
-		app, err := d.frontApp()
-		if err != nil {
-			return false
-		}
 		focused := d.host.Focus(app.PID)
 		return focused.Known && (saysAny(focused.Info.Label, captchaWords) || shown.area.Contains(focused.Info.Frame.Mid()))
 	}
@@ -132,10 +157,23 @@ func (d *Desktop) handoff() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	found, _ := d.host.Read(app.PID, d.screen.Bounds)
-	shown := captchaIn(found)
+	shown := d.captchaNow(app.PID)
 	if !shown.found {
 		return "", notice.Errorf("There's no CAPTCHA on the screen now. Look again before handing anything over.")
+	}
+
+	// Held on to, as a page too long to list in full can't show that it's gone.
+	box, held := d.host.Track(shown.box.ID)
+	if held {
+		defer box.Release()
+	}
+	boxGone := func() bool {
+		if !held {
+			return false
+		}
+		_, there := box.Frame()
+		// An app that doesn't answer has no window either.
+		return !there && d.host.Focus(app.PID).Window != 0
 	}
 
 	before := d.session.Doing(session.Handing)
@@ -163,8 +201,8 @@ func (d *Desktop) handoff() (string, error) {
 			return "The user said something before the CAPTCHA was done. Hear them out. If they can't use a mouse or trackpad, " +
 				`offer to open Voice Control settings, and do it with {"do":"voice_control"} if they want; then hand over again.`, nil
 		}
-		now, _ := d.host.Read(app.PID, d.screen.Bounds)
-		if shown.passed(now) {
+		now, complete := d.readFully(app.PID)
+		if shown.passed(now, complete) || !complete && len(now) > 0 && !captchaIn(now).found && boxGone() {
 			break
 		}
 		if time.Now().After(deadline) {

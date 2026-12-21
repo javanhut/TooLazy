@@ -140,7 +140,20 @@ fn handler() -> (Handler, mpsc::Receiver<Passed<Option<Retained<NSError>>>>) {
     (handler, wait)
 }
 
-/// Shows a display, limited to the apps with these pids. None is everything but us.
+/// Whether a process is ours: this one, or a window host it started.
+fn ours(pid: i32) -> bool {
+    let own = std::process::id();
+    if pid as u32 == own {
+        return true;
+    }
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size) };
+    read == size && unsafe { info.assume_init() }.pbi_ppid == own
+}
+
+/// Shows a display, limited to the apps with these pids. None is everything but us
+/// and our window hosts.
 unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<Retained<SCContentFilter>, String> {
     let (send, wait) = mpsc::channel();
     let done = RcBlock::new(move |content: *mut SCShareableContent, problem: *mut NSError| {
@@ -154,9 +167,8 @@ unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<Retained<SCConten
     let shown = content.displays().iter().find(|candidate| candidate.displayID() == display);
     let shown = shown.ok_or("that display isn't available for capture")?;
 
-    let own = [std::process::id() as i32];
-    let chosen: Vec<Retained<SCRunningApplication>> =
-        content.applications().iter().filter(|app| pids.unwrap_or(&own).contains(&app.processID())).collect();
+    let wanted = |pid| pids.map_or_else(|| ours(pid), |pids| pids.contains(&pid));
+    let chosen: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|app| wanted(app.processID())).collect();
     let (chosen, none) = (NSArray::from_retained_slice(&chosen), NSArray::new());
     let filter = SCContentFilter::alloc();
     Ok(match pids {
@@ -243,7 +255,7 @@ unsafe fn told(result: Result<(), String>, error: *mut c_char, capacity: i32) ->
 /// Starts streaming a display into a width x height image, unless that is already
 /// running; a different display or size replaces the current stream. pids limits it to
 /// those apps, so none means an empty picture; a count of -1 captures everything but our
-/// own windows. 1 on success, else error says why.
+/// own windows and those of our window hosts. 1 on success, else error says why.
 #[no_mangle]
 pub unsafe extern "C" fn tl_screen_start(
     display: u32,
@@ -265,7 +277,8 @@ pub unsafe extern "C" fn tl_screen_start(
     })
 }
 
-/// Reads the running apps again, needed after one launches while capturing. 1 on success.
+/// Reads the running apps again, needed after one launches while capturing, or a window
+/// host does. 1 on success.
 #[no_mangle]
 pub unsafe extern "C" fn tl_screen_refresh(pids: *const i32, count: i32, error: *mut c_char, capacity: i32) -> i32 {
     autoreleasepool(|_| {

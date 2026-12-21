@@ -5,7 +5,11 @@ package mac
 import (
 	"errors"
 	"image"
+	"log"
+	"sync"
 	"time"
+
+	"toolazy/src/internal/surface"
 )
 
 const errorMax = 512
@@ -51,9 +55,33 @@ func (a Apps) c() (*int32, int32) {
 	return &pids[0], int32(len(a.PIDs))
 }
 
+// capturing guards which apps the capture was last limited to.
+var capturing struct {
+	sync.Mutex
+	limited bool
+}
+
+func init() { surface.Opened = leaveOutHosts }
+
+// leaveOutHosts updates a running capture after a window host starts: each is a
+// process of its own, and what it draws must not end up in the pictures.
+func leaveOutHosts() {
+	capturing.Lock()
+	defer capturing.Unlock()
+	if capturing.limited {
+		return // it only shows the apps chosen
+	}
+	if err := refreshScreen(Apps{}); err != nil {
+		log.Printf("Couldn't leave the overlay out of the screen capture: %v", err)
+	}
+}
+
 // StartScreen starts streaming a display, scaled to width x height. It does
 // nothing if that's already running, and replaces a stream of anything else.
 func StartScreen(display uint32, apps Apps, width, height int) error {
+	capturing.Lock()
+	defer capturing.Unlock()
+	capturing.limited = apps.Limited
 	pids, count := apps.c()
 	var reason [errorMax]byte
 	if nativeScreenStart(uint32(display), pids, count, int32(width), int32(height), &reason[0], errorMax) == 0 {
@@ -64,6 +92,13 @@ func StartScreen(display uint32, apps Apps, width, height int) error {
 
 // RefreshScreen re-reads running apps, needed after one launches.
 func RefreshScreen(apps Apps) error {
+	capturing.Lock()
+	defer capturing.Unlock()
+	capturing.limited = apps.Limited
+	return refreshScreen(apps)
+}
+
+func refreshScreen(apps Apps) error {
 	pids, count := apps.c()
 	var reason [errorMax]byte
 	if nativeScreenRefresh(pids, count, &reason[0], errorMax) == 0 {

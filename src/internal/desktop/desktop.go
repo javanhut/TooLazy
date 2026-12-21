@@ -849,10 +849,11 @@ func (d *Desktop) run(step Step) (string, error) {
 	if !d.host.Watch() {
 		return "", notice.Errorf("Can't watch for the user's stop gesture any more, so nothing more was done.")
 	}
+	covers := d.coversCaptcha(step) // first, as looking takes a moment
 	if err := d.check(); err != nil {
 		return "", err
 	}
-	if d.coversCaptcha(step) {
+	if covers {
 		done, err := d.handoff()
 		if err == nil {
 			done = "That's part of a CAPTCHA, which only the user may do, so it was handed to them. " + done

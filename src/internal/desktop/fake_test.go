@@ -33,6 +33,7 @@ type fakeMac struct {
 	front    mac.App
 	apps     map[int]mac.App
 	elements []Element
+	unread   func() ([]Element, bool) // what Read gives instead, if not nil
 	gone     map[int]bool
 	now      map[int]mac.Info // elements that changed since they were listed
 	focused  focus
@@ -258,6 +259,9 @@ func (f *fakeMac) OpenApps() (apps []mac.App) {
 func (f *fakeMac) Read(int, mac.Rect) ([]Element, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.unread != nil {
+		return f.unread()
+	}
 	return slices.Clone(f.elements), false
 }
 
@@ -269,6 +273,8 @@ func (f *fakeMac) change(change func()) {
 }
 
 func (f *fakeMac) Live(id int) (live, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.gone[id] || id < 1 || id > len(f.elements) {
 		return live{}, false
 	}
@@ -308,7 +314,11 @@ func (f *fakeMac) Under(point mac.Point, id int) under {
 	return under{Found: true, PID: editor.PID, Related: true}
 }
 
-func (f *fakeMac) Focus(int) focus { return f.focused }
+func (f *fakeMac) Focus(int) focus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.focused
+}
 
 func (f *fakeMac) MoveMouse(point mac.Point) { f.do("move %v", point) }
 

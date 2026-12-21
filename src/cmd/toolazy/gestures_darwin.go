@@ -84,12 +84,13 @@ func (s *handSwitch) on() bool {
 	go func() {
 		err := s.run(ctx, clear)
 		s.mu.Lock()
-		if ctx.Err() == nil { // by itself
+		cancelled := ctx.Err() != nil // before stop, which cancels it too
+		if !cancelled {               // it ended by itself
 			stop()
 			s.stop = nil
 		}
 		s.mu.Unlock()
-		if err != nil && ctx.Err() == nil || errors.Is(err, errNoCamera) {
+		if err != nil && !cancelled || errors.Is(err, errNoCamera) {
 			notice.Logf("No control by hand: %v.", err)
 			s.say(err.Error() + ".")
 		}

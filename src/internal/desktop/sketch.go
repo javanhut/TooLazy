@@ -106,14 +106,14 @@ func (d *Desktop) draw(request drawing) (tool.Result, error) {
 	existing := map[string]bool{}
 	if keeps {
 		existing = d.marks.names()
-	} else {
-		d.sketches = nil
 	}
 	var report []string
 	shapes := request.shapes
+	var area mac.Rect
 	if request.place != nil {
-		area, said, err := d.placement(request.place)
-		if err != nil {
+		var said string
+		var err error
+		if area, said, err = d.placement(request.place); err != nil {
 			return tool.Result{}, err
 		}
 		report = append(report, said)
@@ -206,6 +206,15 @@ func (d *Desktop) draw(request drawing) (tool.Result, error) {
 	}
 
 	// Nothing can fail from here on.
+	if !keeps {
+		d.sketches = nil
+	}
+	if name := placeName(request.place); name != "" {
+		if d.sketches == nil {
+			d.sketches = map[string]mac.Rect{}
+		}
+		d.sketches[name] = area
+	}
 	if len(request.remove) > 0 {
 		d.marks.remove(request.remove)
 		report = append(report, "Removed "+strings.Join(request.remove, ", ")+".")
@@ -310,11 +319,16 @@ func offset(shape map[string]any, x, y float64) map[string]any {
 	return moved
 }
 
-// placement is the area a sketch goes in, in global points, and what to tell the
-// model about it.
-func (d *Desktop) placement(place map[string]any) (mac.Rect, string, error) {
+// placeName is what a sketch is called, or "".
+func placeName(place map[string]any) string {
 	name, _ := place["name"].(string)
-	name = strings.TrimSpace(name)
+	return strings.TrimSpace(name)
+}
+
+// placement is the area a sketch goes in, in global points, and what to tell the
+// model about it. It changes nothing: the rest of the request may turn out invalid.
+func (d *Desktop) placement(place map[string]any) (mac.Rect, string, error) {
+	name := placeName(place)
 	besideValue, beside := place["beside"]
 	overValue, over := place["over"]
 	if beside && besideValue == nil {
@@ -359,12 +373,6 @@ func (d *Desktop) placement(place map[string]any) (mac.Rect, string, error) {
 			avoid = append(avoid, element.Frame)
 		}
 		area, side = freeSpot(target, width, height, d.screen.Bounds, avoid)
-	}
-	if name != "" {
-		if d.sketches == nil {
-			d.sketches = map[string]mac.Rect{}
-		}
-		d.sketches[name] = area
 	}
 	said := fmt.Sprintf("Sketched %s %s, from %s to %s on the screen.", side, what,
 		d.position(mac.Point{X: area.X, Y: area.Y}), d.position(mac.Point{X: area.X + area.W, Y: area.Y + area.H}))

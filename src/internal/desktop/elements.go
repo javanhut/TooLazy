@@ -197,6 +197,9 @@ func visitElements[T axTree[T]](r *elementReader, number func(T) int, ref T, cli
 	}
 	info, children := ref.InfoAndChildren()
 	defer children.Release()
+	if depth == 0 && info.Role == "" {
+		r.truncated = true // a window that didn't answer
+	}
 
 	visible := info.Frame.Intersection(clip)
 	hasSize := info.Frame.W > 1 && info.Frame.H > 1
