@@ -1,15 +1,12 @@
-package mac
+//go:build darwin
 
-// #include <stdlib.h>
-// #include "mac.h"
-import "C"
+package mac
 
 import (
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unsafe"
 )
 
 // restarted holds the process that BecomeItself restarted. Restarting keeps the
@@ -41,16 +38,14 @@ func BecomeItself() {
 	if os.Setenv(restarted, strconv.Itoa(os.Getpid())) != nil {
 		return
 	}
-	arguments := make([]*C.char, 0, len(os.Args)+1)
+	arguments := make([]*byte, 0, len(os.Args)+1)
 	for _, argument := range append([]string{path}, os.Args[1:]...) {
-		arguments = append(arguments, C.CString(argument))
+		arguments = append(arguments, terminated(argument))
 	}
-	C.tl_restart(arguments[0], &append(arguments, nil)[0])
+	nativeRestart(arguments[0], &append(arguments, nil)[0])
 	// Still here, so it didn't work.
 	os.Unsetenv(restarted)
-	for _, argument := range arguments {
-		C.free(unsafe.Pointer(argument))
-	}
+
 }
 
 // Opened is whether the person opened the app itself, as from Finder or Spotlight,

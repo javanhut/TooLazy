@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package keyboard turns the names of keys and shortcuts into key presses.
 package keyboard
 

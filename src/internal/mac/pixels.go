@@ -1,7 +1,6 @@
-package mac
+//go:build darwin
 
-// #include "mac.h"
-import "C"
+package mac
 
 import (
 	"bytes"
@@ -22,11 +21,11 @@ func ReadPixels(frame image.Image) ([]PixelText, error) {
 	if err := png.Encode(&buf, frame); err != nil {
 		return nil, err
 	}
-	out := make([]C.char, 256<<10)
-	if C.tl_read_pixels((*C.uchar)(&buf.Bytes()[0]), C.int(buf.Len()), &out[0], C.int(len(out))) == 0 {
-		return nil, errors.New(C.GoString(&out[0]))
+	out := make([]byte, 256<<10)
+	if nativeReadPixels((*byte)(&buf.Bytes()[0]), int32(buf.Len()), &out[0], int32(len(out))) == 0 {
+		return nil, errors.New(fromHost(&out[0]))
 	}
 	var lines []PixelText
-	err := json.Unmarshal([]byte(C.GoString(&out[0])), &lines)
+	err := json.Unmarshal([]byte(fromHost(&out[0])), &lines)
 	return lines, err
 }

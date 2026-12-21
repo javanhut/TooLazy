@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>toolazy.camera</string>
+<key>CFBundleName</key><string>TooLazy Gestures</string>
+<key>NSCameraUsageDescription</key><string>Use your hand to point, click and draw. Video is processed locally while gestures are active.</string>
+</dict></plist>

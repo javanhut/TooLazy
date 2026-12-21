@@ -1,3 +1,5 @@
+//go:build darwin
+
 package mac
 
 import (
@@ -18,6 +20,7 @@ import (
 var (
 	picture, offset, sketch *image.RGBA
 	drawn                   *image.RGBA
+	labeled, unlabeled      *image.RGBA
 	widgets                 = map[Mood]*image.RGBA{}
 	widgetLater             *image.RGBA
 )
@@ -38,6 +41,10 @@ func TestMain(m *testing.M) {
 		{Circle, Rect{310, 30, 60, 60}, "", Style{Color: "#109070", Fill: "#109070"}},
 		{Text, Rect{X: 321, Y: 46}, "Go", Style{Color: "#FFFFFF", Background: "transparent", Font: "serif", FontSize: 24}},
 	}, false, 400, 120)
+	box := Rect{100, 100, 200, 80}
+	labeled = RenderOverlay([]Mark{{Box, box, "API", Style{Inside: true}}}, false, 400, 300)
+	unlabeled = RenderOverlay([]Mark{{Box, box, "", Style{}}}, false, 400, 300)
+	drawInk()
 	for mood := Asleep; mood <= Paused; mood++ {
 		widgets[mood] = RenderWidget(widgetIn(mood), 1.3, 480, 520)
 	}
@@ -218,5 +225,29 @@ func TestStyledSketch(t *testing.T) {
 		if err := png.Encode(f, sketch); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestLabelInside checks that a box's words can go in the middle of it, as in a
+// diagram, instead of below it.
+func TestLabelInside(t *testing.T) {
+	if labeled == nil || unlabeled == nil {
+		t.Fatal("nothing drawn")
+	}
+	differs := func(x0, y0, x1, y1 int) bool {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				if labeled.RGBAAt(x, y) != unlabeled.RGBAAt(x, y) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !differs(170, 125, 230, 155) {
+		t.Error("no words in the middle of the box")
+	}
+	if differs(90, 200, 310, 260) {
+		t.Error("words below the box too")
 	}
 }

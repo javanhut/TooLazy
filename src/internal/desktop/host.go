@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -37,6 +39,16 @@ type host interface {
 	FindApp(name string) (string, bool)
 	OpenApp(path string) (mac.App, error)
 	PIDs(names []string) []int
+	// OpenApps are the apps the person has open, with their PID and Name.
+	OpenApps() []mac.App
+	// OpenVoiceControl shows Voice Control's settings, for the person to turn on.
+	OpenVoiceControl()
+	// DrawInk paints on top of the lasting drawing, only inside clip unless it's
+	// empty, and returns the area touched. ClearInk blanks an area, or all of it
+	// if the area is empty. ShowNib moves the pen's tip, or hides it.
+	DrawInk(ink mac.Ink, clip mac.Rect) mac.Rect
+	ClearInk(area mac.Rect)
+	ShowNib(visible bool, at mac.Point, color string)
 
 	// Read lists an app's visible interface. The numbers stay valid until the next
 	// Read. truncated means something was left out.
@@ -160,6 +172,10 @@ func (*MacHost) FindApp(name string) (string, bool) { return mac.FindApp(name) }
 func (*MacHost) OpenApp(path string) (mac.App, error) { return mac.OpenApp(path) }
 
 func (*MacHost) PIDs(names []string) []int { return mac.PIDs(names) }
+
+func (*MacHost) OpenApps() []mac.App { return mac.OpenApps() }
+
+func (*MacHost) OpenVoiceControl() { mac.OpenVoiceControlSettings() }
 
 func (h *MacHost) Read(pid int, bounds mac.Rect) ([]Element, bool) {
 	elements := h.reader.read(pid, bounds)
@@ -356,7 +372,16 @@ func (*MacHost) ResumeUser() { mac.ResumeUser() }
 
 func (*MacHost) SetActive(active bool) { mac.SetActive(active) }
 
-func (*MacHost) Place(area mac.Rect) { mac.PlaceOverlay(area) }
+func (*MacHost) Place(area mac.Rect) {
+	mac.PlaceOverlay(area)
+	mac.PlaceInk(area)
+}
+
+func (*MacHost) DrawInk(ink mac.Ink, clip mac.Rect) mac.Rect { return mac.DrawInk(ink, clip) }
+
+func (*MacHost) ClearInk(area mac.Rect) { mac.ClearInk(area) }
+
+func (*MacHost) ShowNib(visible bool, at mac.Point, color string) { mac.ShowNib(visible, at, color) }
 
 func (*MacHost) Show(marks []mac.Mark) { mac.Show(marks) }
 
@@ -368,3 +393,5 @@ func (*MacHost) Approve(title, detail, always string, cancelled func() bool) mac
 
 // approvalTime is how long the person has to answer. No answer means no.
 const approvalTime = 45 * time.Second
+
+func (*MacHost) InkError() error { return mac.InkError() }

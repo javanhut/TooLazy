@@ -1,9 +1,12 @@
+//go:build darwin
+
 package desktop
 
 import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +20,9 @@ import (
 // is a plain picture. Tests change it, or hook into what happens to it.
 type fakeMac struct {
 	mu sync.Mutex
+
+	ink  []inked // every call to the lasting drawing
+	nibs int     // times the pen's tip moved
 
 	displays []mac.Display
 	started  mac.Display // what is being captured
@@ -191,7 +197,76 @@ func (f *fakeMac) PIDs(names []string) (pids []int) {
 	return pids
 }
 
-func (f *fakeMac) Read(int, mac.Rect) ([]Element, bool) { return f.elements, false }
+func (f *fakeMac) OpenVoiceControl() { f.do("open Voice Control settings") }
+
+// inked is one call to the lasting drawing.
+type inked struct {
+	ink   mac.Ink
+	clip  mac.Rect
+	clear bool
+}
+
+// DrawInk touches what a real pen would: the stroke's bounds and half its width,
+// or roughly the words.
+func (f *fakeMac) DrawInk(ink mac.Ink, clip mac.Rect) mac.Rect {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ink = append(f.ink, inked{ink: ink, clip: clip})
+	var area mac.Rect
+	switch {
+	case ink.Kind == mac.InkText:
+		area = mac.Rect{X: ink.Area.X, Y: ink.Area.Y, W: ink.Size * 0.6 * float64(len(ink.Text)), H: ink.Size * 1.3}
+	case len(ink.Points) > 0:
+		area = mac.Rect{X: ink.Points[0].X, Y: ink.Points[0].Y}
+		for _, point := range ink.Points[1:] {
+			area = union(area, mac.Rect{X: point.X, Y: point.Y}, true)
+		}
+		pad := ink.Width/2 + 1
+		area = mac.Rect{X: area.X - pad, Y: area.Y - pad, W: area.W + 2*pad, H: area.H + 2*pad}
+	default:
+		area = ink.Area
+	}
+	if !clip.Empty() {
+		left, top := max(area.X, clip.X), max(area.Y, clip.Y)
+		right, bottom := min(area.X+area.W, clip.X+clip.W), min(area.Y+area.H, clip.Y+clip.H)
+		area = mac.Rect{X: left, Y: top, W: max(right-left, 0), H: max(bottom-top, 0)}
+	}
+	return area
+}
+
+func (f *fakeMac) ClearInk(area mac.Rect) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ink = append(f.ink, inked{clip: area, clear: true})
+}
+
+func (f *fakeMac) ShowNib(visible bool, _ mac.Point, _ string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if visible {
+		f.nibs++
+	}
+}
+
+func (f *fakeMac) OpenApps() (apps []mac.App) {
+	for _, app := range f.apps {
+		apps = append(apps, app)
+	}
+	return apps
+}
+
+func (f *fakeMac) Read(int, mac.Rect) ([]Element, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.elements), false
+}
+
+// change alters the simulated Mac while the engine may be looking at it.
+func (f *fakeMac) change(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
 
 func (f *fakeMac) Live(id int) (live, bool) {
 	if f.gone[id] || id < 1 || id > len(f.elements) {
@@ -299,7 +374,11 @@ func (f *fakeMac) Show(marks []mac.Mark) {
 	f.marks = append(f.marks, marks)
 }
 
-func (f *fakeMac) ShowNotes(notes []mac.Mark) { f.notes = notes }
+func (f *fakeMac) ShowNotes(notes []mac.Mark) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notes = notes
+}
 
 func (f *fakeMac) Approve(title, detail, always string, _ func() bool) mac.Answer {
 	f.asked, f.always = append(f.asked, title+"\n"+detail), append(f.always, always)

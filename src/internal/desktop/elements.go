@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -117,15 +119,16 @@ type elementReader struct {
 	ids    idTable
 	lastID int
 
-	// The read in progress.
+	// The read in progress. listed holds the numbers in output.
 	seen     idTable
 	output   []Element
+	listed   map[int]bool
 	deadline time.Time
 }
 
 // read lists what's visible in an app's front window, menu bar and open menus.
 func (r *elementReader) read(pid int, bounds mac.Rect) []Element {
-	r.seen, r.output, r.truncated, r.deadline = idTable{}, nil, false, time.Now().Add(readDeadline)
+	r.seen, r.output, r.listed, r.truncated, r.deadline = idTable{}, nil, nil, false, time.Now().Add(readDeadline)
 
 	r.currentRows = make(map[int]rowTarget)
 	r.webID, r.webPID = 0, pid
@@ -204,6 +207,20 @@ func visitElements[T axTree[T]](r *elementReader, number func(T) int, ref T, cli
 		// Keep reading cell content for identity, without listing hidden descendants.
 		clip = mac.Rect{}
 	}
+	listed := hasSize && !visible.Empty() && (controlRoles[info.Role] || otherRoles[info.Role])
+	id := 0
+	if listed {
+		id = number(ref)
+		// Chromium reaches some elements by several paths. They'd be listed again
+		// with the same number, and what's inside them was read the first time.
+		if r.listed[id] {
+			return
+		}
+		if r.listed == nil {
+			r.listed = map[int]bool{}
+		}
+		r.listed[id] = true
+	}
 	if row == nil && info.Role == "AXRow" {
 		// Retain even a frameless row containing visible cells.
 		row = &rowSnapshot{rootID: number(ref)}
@@ -217,9 +234,7 @@ func visitElements[T axTree[T]](r *elementReader, number func(T) int, ref T, cli
 		r.webID = number(ref)
 	}
 	start := len(r.output)
-	listed := hasSize && !visible.Empty() && (controlRoles[info.Role] || otherRoles[info.Role])
 	if listed {
-		id := number(ref)
 		if row != nil {
 			r.currentRows[id] = target
 		}

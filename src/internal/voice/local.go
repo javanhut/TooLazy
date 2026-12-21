@@ -1,3 +1,5 @@
+//go:build darwin
+
 package voice
 
 import (
@@ -5,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -25,6 +28,14 @@ type Local struct {
 	level      float64
 	problem    error
 	heard      []string
+	// given is how much of heard the last Heard gave out.
+	given int
+	// When the person last made a sound, and when the microphone was last read.
+	spoke, latest time.Time
+	// speaking is whether they may still be in the middle of something, and
+	// transcribing how many of their recordings are still being turned into text.
+	speaking     bool
+	transcribing int
 
 	number   int
 	queue    []sentence
@@ -81,26 +92,68 @@ func (l *Local) reset() {
 		mac.StopAudio()
 		l.active = false
 	}
-	l.problem, l.heard, l.level = nil, nil, 0
+	l.problem, l.heard, l.given, l.level = nil, nil, 0, 0
+	l.spoke, l.latest, l.speaking, l.transcribing = time.Time{}, time.Time{}, false, 0
 	l.playback = playbackHistory{}
 }
 
 func (l *Local) Level() float64 { l.mu.Lock(); defer l.mu.Unlock(); return l.level }
 func (l *Local) Problem() error { l.mu.Lock(); defer l.mu.Unlock(); return l.problem }
+
+// Heard is everything said since Next. A recording ends at a short pause, which
+// can be in the middle of a request, so it's all of them together, and the time
+// is that of the last sound. While more may be coming it's the latest moment, so
+// that Voice waits for the rest.
 func (l *Local) Heard() (string, time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.heard) == 0 {
+	l.given = len(l.heard)
+	if l.given == 0 {
 		return "", time.Time{}
 	}
-	// These are final transcripts, already segmented by silence.
-	return l.heard[0], time.Time{}
+	at := l.spoke
+	if l.speaking || l.transcribing > 0 {
+		at = l.latest
+	}
+	return strings.Join(l.heard, " "), at
 }
+
 func (l *Local) Next() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.heard) > 0 {
-		l.heard = l.heard[1:]
+	l.heard, l.given = l.heard[min(l.given, len(l.heard)):], 0
+}
+
+// Pending is whether the person has stopped talking and what they said hasn't been
+// taken yet: it's still being transcribed, or waiting for Next.
+func (l *Local) Pending() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.speaking && (l.transcribing > 0 || len(l.heard) > 0)
+}
+
+// screensEcho marks an ear that leaves out our own voice by itself, as it hears it.
+func (*Local) screensEcho() {}
+
+// hearFrame takes the next frame from the microphone, read at now, and returns a
+// recording to transcribe when one has ended. The caller holds mu.
+func (l *Local) hearFrame(d *detector, frame []int16, now time.Time) []int16 {
+	level, clip := d.push(frame)
+	l.level, l.latest, l.speaking = level, now, d.voiced > 0
+	if d.voiced > 0 && d.quiet == 0 {
+		l.spoke = now
+	}
+	if clip != nil {
+		l.transcribing++
+	}
+	return clip
+}
+
+// transcribed takes the text of a recording. The caller holds mu.
+func (l *Local) transcribed(text string, accepted bool) {
+	l.transcribing = max(0, l.transcribing-1)
+	if accepted {
+		l.heard = append(l.heard, text)
 	}
 }
 
@@ -230,8 +283,7 @@ func (l *Local) capture(ctx context.Context, echoes bool) {
 				break
 			}
 			n = 0
-			level, clip := d.push(buf[:])
-			l.level = level
+			clip := l.hearFrame(&d, buf[:], time.Now())
 			if d.voiced > 0 && d.quiet == 0 {
 				played, _ := mac.Playback()
 				current.track(l.playback.at(time.Now(), played, l.spans))
@@ -276,9 +328,7 @@ func (l *Local) recognize(ctx context.Context, clips <-chan recording, echoes bo
 			l.mu.Unlock()
 			return
 		}
-		if clip.accept(text, echoes) {
-			l.heard = append(l.heard, text)
-		}
+		l.transcribed(text, clip.accept(text, echoes))
 		l.mu.Unlock()
 	}
 }

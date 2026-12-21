@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -91,7 +93,7 @@ func TestMCPCancel(t *testing.T) {
 		started <- name
 		return CallTool(desktop, name, arguments)
 	}, Begin: desktop.session.Begin, Cancel: desktop.session.Abort})
-	c.send(`{"id":1,"method":"tools/call","params":{"name":"act","arguments":{"steps":[{"do":"wait","seconds":30},{"do":"click","id":1}]}}}`)
+	c.send(`{"id":1,"method":"tools/call","params":{"name":"act","arguments":{"steps":[{"do":"wait","seconds":30,"text":"never shown"},{"do":"click","id":1}]}}}`)
 	c.send(`{"id":2,"method":"tools/call","params":{"name":"act","arguments":` + providertest.DoIt + `}}`)
 	c.send(`{"id":3,"method":"tools/call","params":{"name":"see"}}`)
 	<-started

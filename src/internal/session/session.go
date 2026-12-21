@@ -1,3 +1,5 @@
+//go:build darwin
+
 // Package session is how the person steers the AI: tasks, pausing and stopping.
 package session
 
@@ -22,6 +24,9 @@ const (
 	Acting    Activity = "Using your Mac"
 	Asking    Activity = "Waiting for your approval"
 	Listening Activity = "Listening"
+	// Handing is waiting for the person to do something only they may do, such as
+	// a CAPTCHA.
+	Handing Activity = "Waiting for you"
 )
 
 // Session is what the person controls from outside the AI's work: pausing,

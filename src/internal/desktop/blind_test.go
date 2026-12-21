@@ -1,3 +1,5 @@
+//go:build darwin
+
 package desktop
 
 import (
@@ -40,8 +42,11 @@ func TestWithoutScreenRecording(t *testing.T) {
 
 	// Some Macs may allow it while we run.
 	fake.blind = false
-	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG == nil || fake.started.ID == 0 {
-		t.Errorf("allowed, but still blind: %s", result.Text)
+	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG != nil || fake.started.ID == 0 || strings.Contains(result.Text, noPicture) {
+		t.Errorf("allowed, but still blind, or a picture nobody asked for: %s", result.Text)
+	}
+	if result := CallTool(desktop, "see", map[string]any{"image": true}); result.JPEG == nil {
+		t.Errorf("allowed, but no picture: %s", result.Text)
 	}
 }
 

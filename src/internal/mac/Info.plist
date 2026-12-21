@@ -16,7 +16,9 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSMicrophoneUsageDescription</key>
+	<key>NSCameraUsageDescription</key>
+    <string>Use your hand to point, click and draw. Video is processed locally while gestures are active.</string>
+    <key>NSMicrophoneUsageDescription</key>
 	<string>TooLazy listens for what you want it to do while its microphone is on.</string>
 </dict>
 </plist>
