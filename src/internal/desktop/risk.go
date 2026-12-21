@@ -24,7 +24,7 @@ const (
 	// unclear means we can't tell what it would do. The person can wave these
 	// through for one app.
 	unclear
-	// risky means it probably can't be undone, so it is asked about every time.
+	// risky means it probably can't be undone, so it normally needs approval.
 	risky
 	// forbidden means only the person may do it.
 	forbidden
@@ -36,6 +36,31 @@ type risk struct {
 }
 
 var safe = risk{}
+var terminalRun = risk{risky, "This key runs a command in a terminal"}
+var webReturn = risk{unclear, "Return may send or submit something on this page"}
+var unknownFocus = risk{unclear, "The app doesn't say what Return would do here"}
+var unnamedControl = risk{unclear, "The control has no label, so there's no telling what it does"}
+var opaqueSpot = risk{unclear, "This app doesn't say what's at that spot"}
+
+const (
+	Strict     = "strict"
+	Balanced   = "balanced"
+	Autonomous = "autonomous"
+)
+
+// Only opt in explicitly recognized actions. New risks still ask by default.
+func (r risk) automatic(mode string, at place) bool {
+	if at.inDialog || at.app.Bundle == "" || assessPlace(at) != safe || containsAny(strings.ToLower(at.app.Bundle), settingsApps) {
+		return false
+	}
+	switch r {
+	case unnamedControl, webReturn, terminalRun:
+		return mode == Balanced || mode == Autonomous
+	case unknownFocus, opaqueSpot:
+		return mode == Autonomous
+	}
+	return false
+}
 
 // place is where a step lands.
 type place struct {
@@ -195,7 +220,7 @@ func assessClick(at place, control mac.Control, meant string) risk {
 	}
 	if !control.Found {
 		if at.opaque && found == safe {
-			return risk{unclear, "This app doesn't say what's at that spot"}
+			return opaqueSpot
 		}
 		return found // plain text and empty space do nothing
 	}
@@ -213,7 +238,7 @@ func assessClick(at place, control mac.Control, meant string) risk {
 	}
 	if len(splitWords(label)) == 0 && len(splitWords(control.Hints)) == 0 && strings.IndexFunc(label, unicode.IsNumber) < 0 {
 		if found == safe {
-			return risk{unclear, "The control has no label, so there's no telling what it does"}
+			return unnamedControl
 		}
 	}
 	return found
@@ -234,7 +259,10 @@ func assessKey(at place, chord keyboard.Chord, on focus) risk {
 	case chord.Name == "d" && command && chord.Modifiers&keyboard.Shift != 0 && containsAny(strings.ToLower(at.app.Bundle), []string{"mail"}):
 		return risk{risky, "It sends the message"}
 	case shellReturns[chord.Name] && chord.Modifiers&keyboard.Control != 0 && containsAny(strings.ToLower(at.app.Bundle), shellApps):
-		return risk{risky, "In a terminal this does the same as Return, which runs a command"}
+		if on.Info.Secure {
+			return risk{risky, "This key may submit a password"}
+		}
+		return terminalRun
 	case chord.Name == "space" && chord.Modifiers&^keyboard.Shift != 0:
 		return found // Spotlight and the like
 	case chord.Name != "return" && chord.Name != "enter" && chord.Name != "space":
@@ -243,8 +271,12 @@ func assessKey(at place, chord keyboard.Chord, on focus) risk {
 
 	// Space and Return press a focused button.
 	if on.Control.Found {
-		if pressed := assessClick(at, on.Control, ""); pressed.danger > harmless {
+		pressed := assessClick(at, on.Control, "")
+		if pressed.danger >= risky {
 			return pressed
+		}
+		if pressed.danger == unclear {
+			found = pressed
 		}
 	}
 	if chord.Name == "space" {
@@ -254,28 +286,41 @@ func assessKey(at place, chord keyboard.Chord, on focus) risk {
 	switch {
 	case command:
 		return risk{risky, "Command-Return usually sends or submits"}
-	case containsAny(app, shellApps):
-		return risk{risky, "Return runs a command in a terminal"}
 	case containsAny(app, chatApps):
 		return risk{risky, "Return sends a message in this app"}
-	case !on.Known:
-		return risk{unclear, "The app doesn't say what Return would do here"}
-	case on.Web && on.Info.Subrole != "AXSearchField" && !on.Control.Found:
-		return risk{unclear, "Return may send or submit something on this page"}
+	case on.Info.Secure:
+		return risk{risky, "Return may submit a password"}
 	case on.Default.Found && on.Info.Role != "AXTextArea": // where Return only starts a new line
-		if pressed := assessClick(at, on.Default, ""); pressed.danger > harmless {
+		pressed := assessClick(at, on.Default, "")
+		if pressed.danger >= risky {
 			return pressed
 		}
+		if pressed.danger == unclear {
+			found = pressed
+		}
+	}
+	if containsAny(app, shellApps) {
+		return terminalRun
+	}
+	if !on.Known {
+		return unknownFocus
+	}
+	if on.Web && on.Info.Subrole != "AXSearchField" && !on.Control.Found {
+		return webReturn
 	}
 	return found
 }
 
 // assessTyping judges typing text into what has the focus.
 func assessTyping(at place, on focus) risk {
+	found := assessPlace(at)
+	if found.danger == forbidden {
+		return found
+	}
 	if on.Info.Secure {
 		return risk{risky, "It types into a password field"}
 	}
-	return assessPlace(at)
+	return found
 }
 
 // injections are phrases that text on the screen uses to pose as instructions.

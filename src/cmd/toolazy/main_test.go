@@ -174,7 +174,7 @@ func TestReadTasks(t *testing.T) {
 func TestParseCommand(t *testing.T) {
 	got, err := parseCommand(strings.Fields("run --model m --app TextEdit --app Notes --grid --no-images --max-turns 3 --base-url https://x.test/v1 make a note"))
 	want := command{
-		name: "run", options: desktop.Options{Apps: []string{"TextEdit", "Notes"}, Grid: true},
+		name: "run", options: desktop.Options{PermissionMode: desktop.Balanced, Apps: []string{"TextEdit", "Notes"}, Grid: true},
 		provider: provider.OpenAI, model: "m", baseURL: "https://x.test/v1", maxTurns: 3, task: "make a note",
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {

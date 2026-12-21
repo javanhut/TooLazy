@@ -18,19 +18,20 @@ import (
 // internal to TooLazy, and this app builds without it.
 
 type settings struct {
-	Provider   string   `json:"provider"`
-	BaseURL    string   `json:"base_url"`
-	Model      string   `json:"model"`
-	Local      bool     `json:"local"`
-	Effort     string   `json:"effort"`
-	MaxTurns   int      `json:"max_turns"`
-	Images     bool     `json:"images"`
-	Grid       bool     `json:"grid"`
-	Apps       []string `json:"apps"`
-	Display    int      `json:"display"`
-	Speak      bool     `json:"speak"`
-	Widget     bool     `json:"widget"`
-	Microphone bool     `json:"microphone"`
+	PermissionMode string   `json:"permission_mode"`
+	Provider       string   `json:"provider"`
+	BaseURL        string   `json:"base_url"`
+	Model          string   `json:"model"`
+	Local          bool     `json:"local"`
+	Effort         string   `json:"effort"`
+	MaxTurns       int      `json:"max_turns"`
+	Images         bool     `json:"images"`
+	Grid           bool     `json:"grid"`
+	Apps           []string `json:"apps"`
+	Display        int      `json:"display"`
+	Speak          bool     `json:"speak"`
+	Widget         bool     `json:"widget"`
+	Microphone     bool     `json:"microphone"`
 }
 
 const (

@@ -90,7 +90,7 @@ type command struct {
 }
 
 func parseCommand(arguments []string) (command, error) {
-	parsed := command{name: "help", options: desktop.Options{Images: true}, provider: provider.OpenAI, maxTurns: 50}
+	parsed := command{name: "help", options: desktop.Options{Images: true, PermissionMode: desktop.Balanced}, provider: provider.OpenAI, maxTurns: 50}
 	if len(arguments) > 0 {
 		parsed.name, arguments = arguments[0], arguments[1:]
 	}

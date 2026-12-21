@@ -23,7 +23,9 @@ add it in System Settings > General > Login Items.
 | --- | --- |
 | Microphone, sloth, pause, stop | At once |
 | Speaking replies aloud | Off at once, on from the next reply |
-| Model, server, only local models, thinking, turn limit, screenshots, positions, allowed apps, display | At once if TooLazy is idle, or else after the current task |
+| Model, server, only local models, thinking, turn limit, screenshots, positions, allowed apps, permission mode, display | At once if TooLazy is idle, or else after the current task |
+
+Choose **Permission Mode** beside **Allowed Apps**. **Balanced** is the default and allows terminal commands, unlabeled buttons and Return in known web fields without a prompt. **Strict** asks first for these actions. **Autonomous** also allows Return with unknown focus and clicks in apps that expose little interface information. Both Balanced and Autonomous can execute destructive commands without confirmation. [See the approval rules](../README.md#staying-in-charge).
 
 Another model or server starts a fresh conversation. The other settings go on with the
 same one. If TooLazy can't use what you chose, it says why and nothing changes.

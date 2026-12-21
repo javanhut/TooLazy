@@ -23,7 +23,7 @@ func (o *ordered) quit()                              { o.last = "quit" }
 
 func example() state {
 	return state{PID: 7, Mode: modeRun, Opened: true, Activity: "Idle", Where: "gemma runs on this Mac", Sees: true, Displays: []string{"1: big", "2: small"},
-		Settings: settings{Provider: "openai", BaseURL: ollama, Model: "gemma", MaxTurns: 50, Images: true, Apps: []string{}, Widget: true}}
+		Settings: settings{PermissionMode: "balanced", Provider: "openai", BaseURL: ollama, Model: "gemma", MaxTurns: 50, Images: true, Apps: []string{}, Widget: true}}
 }
 
 // find follows titles down the menu. Each is the start of one.
@@ -57,6 +57,9 @@ func TestChoices(t *testing.T) {
 		{"Positions", "set map[grid:true]"},
 		{"Allowed Apps: Notes, Mail/Notes", "set map[apps:[Mail]]"},
 		{"Allowed Apps/All Apps", "set map[apps:[]]"},
+		{"Permission Mode: Balanced/Strict", "set map[permission_mode:strict]"},
+		{"Permission Mode/Balanced", "set map[permission_mode:balanced]"},
+		{"Permission Mode/Autonomous", "set map[permission_mode:autonomous]"},
 		{"Allowed Apps/Add", "add app"},
 		{"Display: Main/2: small", "set map[display:2]"},
 		{"Microphone", "set map[microphone:true]"},
@@ -96,6 +99,7 @@ func TestWhatIsShown(t *testing.T) {
 		"Positions from 0 to 1000 (on for this model)":    {checked: true, disabled: true},
 		"Allowed Apps: Notes/Notes":                       {checked: true, disabled: true}, // or all apps would be allowed
 		"Allowed Apps/All Apps":                           {},
+		"Permission Mode: Balanced/Balanced":              {checked: true},
 		"Resume":                                          {},
 	} {
 		one, ok := find(entries, strings.Split(path, "/")...)

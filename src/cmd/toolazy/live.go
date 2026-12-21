@@ -79,6 +79,7 @@ func (l *live) take() (now brain, changed bool) {
 
 // limit puts changed limits to use in an engine.
 func limit(engine *desktop.Desktop, before, now desktop.Options) {
+	engine.SetPermissionMode(now.PermissionMode)
 	if !slices.Equal(before.Apps, now.Apps) {
 		engine.Limit(now.Apps)
 	}
@@ -125,7 +126,8 @@ func (l *live) settingsLocked() control.Settings {
 
 func settingsOf(asked command) control.Settings {
 	return control.Settings{
-		Provider: asked.provider, BaseURL: asked.baseURL, Model: asked.model, Local: asked.local, Effort: asked.effort,
+		PermissionMode: asked.options.PermissionMode,
+		Provider:       asked.provider, BaseURL: asked.baseURL, Model: asked.model, Local: asked.local, Effort: asked.effort,
 		MaxTurns: asked.maxTurns, Images: asked.options.Images, Grid: asked.options.Grid, Display: asked.options.Display,
 		Apps: append([]string{}, asked.options.Apps...), Speak: asked.speak, Widget: !asked.noWidget, Microphone: asked.voice,
 	}
@@ -135,13 +137,15 @@ func settingsOf(asked command) control.Settings {
 func (c command) with(settings control.Settings) command {
 	c.provider, c.baseURL, c.model, c.local = settings.Provider, settings.BaseURL, settings.Model, settings.Local
 	c.effort, c.maxTurns, c.speak, c.noWidget = settings.Effort, settings.MaxTurns, settings.Speak, !settings.Widget
-	c.options = desktop.Options{Apps: settings.Apps, Images: settings.Images, Grid: settings.Grid, Display: settings.Display}
+	c.options = desktop.Options{PermissionMode: settings.PermissionMode, Apps: settings.Apps, Images: settings.Images, Grid: settings.Grid, Display: settings.Display}
 	return c
 }
 
 // check says what's wrong with settings that came from outside.
 func check(settings control.Settings) error {
 	switch {
+	case settings.PermissionMode != desktop.Strict && settings.PermissionMode != desktop.Balanced && settings.PermissionMode != desktop.Autonomous:
+		return notice.Errorf("Choose Strict, Balanced or Autonomous for the permission mode.")
 	case settings.Provider != provider.OpenAI && settings.Provider != provider.Claude:
 		return notice.Errorf("The provider must be openai or claude.")
 	case !validURL(settings.BaseURL):
@@ -166,6 +170,7 @@ func suits(mode control.Mode, before, after control.Settings) bool {
 	if mode == control.Run {
 		return true
 	}
+	after.PermissionMode = before.PermissionMode
 	after.Apps, after.Display, after.Widget = before.Apps, before.Display, before.Widget
 	if mode == control.MCP {
 		after.Images, after.Grid = before.Images, before.Grid
@@ -270,6 +275,7 @@ func (l *live) settled(asked command, ready brain, before, after control.Setting
 			return brain{}, err
 		}
 	}
+	settled.options.PermissionMode = asked.options.PermissionMode
 	settled.maxTurns, settled.options.Apps, settled.options.Display = asked.maxTurns, asked.options.Apps, asked.options.Display
 	chat := ready.chat
 	if moved {

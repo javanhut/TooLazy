@@ -230,5 +230,11 @@ func seeing(now state, person orders) []entry {
 		}
 		return fmt.Sprint(number)
 	})
-	return []entry{pictures, grid, apps, display}
+	entries := []entry{pictures, grid, apps}
+	// Older engines don't advertise a permission mode.
+	if using.PermissionMode != "" {
+		entries = append(entries, options(person, "Permission Mode", "permission_mode", using.PermissionMode,
+			[]string{"strict", "balanced", "autonomous"}, func(mode string) string { return strings.ToUpper(mode[:1]) + mode[1:] }))
+	}
+	return append(entries, display)
 }

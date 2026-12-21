@@ -167,16 +167,24 @@ Most models can't take live video, so the engine does the watching:
 - **Esc twice** stops the AI. It needs your approval to resume.
 - **Your mouse and keyboard win.** Using them ends whatever it was doing, and lets go of anything it was holding down.
 - **The menu bar item** shows what it's doing, and lets you pause, resume, stop and queue tasks, switch models and quit.
-- **Risky steps ask first**, with a ring around the target and what would happen: buttons such as Send, Delete or Buy in a dozen languages, OK in a dialog about deleting, Return in terminals and chat apps, password fields, switches in System Settings. No answer means no. If anything changed while you decided, it isn't done.
-- **Unclear steps ask too**: icons without any name, Return on a web page, apps that don't describe their interface. You can allow these for one app until TooLazy quits.
+- **Risky steps ask first**, with a ring around the target and what would happen: buttons such as Send, Delete or Buy in a dozen languages, OK in a dialog about deleting, Return in chat apps, password fields, switches in System Settings. No answer means no. If anything changed while you decided, it isn't done.
+- **Permission Mode** in the sloth menu controls when TooLazy asks. A change applies to the next task or MCP call and clears temporary app approvals.
 - **macOS permission prompts are off limits.** Only you can answer those.
+
+| Permission Mode | What runs without an extra click |
+| --- | --- |
+| Strict | Routine actions with a known target. Terminal commands and unclear actions ask first. |
+| Balanced (default) | Also allows unlabeled controls, Return in a known web field and terminal commands. |
+| Autonomous | Also allows Return when focus is unknown and clicks in apps that describe little of their interface. |
+
+**Balanced and Autonomous can run destructive terminal commands and submit web forms without asking.** This includes commands submitted by typing a newline or using a terminal shortcut. Choose Strict to review commands first. All modes still check recognized risky buttons, password entry, and macOS permission prompts. Dialogs and suspicious screen instructions disable automatic approval of ambiguous steps and terminal commands. You can allow unclear steps for one app until you switch modes or quit.
 
 These are rules of thumb, not a sandbox. They can't know that a harmless-looking button does harm. Use `--app` for anything you don't fully trust, and keep secrets off the screen. Text on the screen is marked as untrusted for the AI, and it's warned about text that poses as instructions, but a model can still be fooled.
 
 ## Limits
 
 - One display at a time.
-- With apps that draw their own interface (games, some creative tools), the model needs vision, and each kind of step needs your approval once.
+- With apps that draw their own interface (games, some creative tools), the model needs vision. Strict and Balanced ask before clicking an unidentified spot in these apps.
 - The model gets pictures and text, not live video or sound. Voice is turned into text on your Mac, and speech output is optional.
 - Much of this has only been tested on a simulated Mac. [Feature gaps](docs/FEATURE_GAPS.md) says exactly what has and hasn't.
 

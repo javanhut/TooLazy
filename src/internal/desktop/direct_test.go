@@ -23,7 +23,7 @@ func TestDirectDesktop(t *testing.T) {
 
 func TestDirectStopsAtRefusal(t *testing.T) {
 	f := newFake()
-	d := bench(t, f, Options{})
+	d := bench(t, f, Options{PermissionMode: Strict})
 	_, _, err := d.Direct("Open Terminal then press return then type should not happen")
 	if err == nil || len(f.asked) != 1 || len(f.did("type")) != 0 || len(f.did("key")) != 0 {
 		t.Fatalf("terminal approval: %v %q", err, f.done)

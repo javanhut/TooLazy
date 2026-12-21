@@ -24,6 +24,7 @@ import (
 
 // Options are the limits and preferences given on the command line.
 type Options struct {
+	PermissionMode string
 	// Apps, if not empty, are the only ones the AI can see and use.
 	Apps   []string
 	Images bool
@@ -76,7 +77,18 @@ type observation struct {
 }
 
 func New(options Options, on host, session *session.Session) *Desktop {
+	if options.PermissionMode == "" {
+		options.PermissionMode = Balanced
+	}
 	return &Desktop{options: options, host: on, session: session, marks: &marker{host: on}, trusted: map[string]bool{}}
+}
+
+// SetPermissionMode applies between tasks. A new mode starts without app exceptions.
+func (d *Desktop) SetPermissionMode(mode string) {
+	if d.options.PermissionMode != mode {
+		d.options.PermissionMode = mode
+		clear(d.trusted)
+	}
 }
 
 // Serve goes on for another model, which hasn't seen anything yet. images and grid
@@ -906,6 +918,9 @@ func (d *Desktop) placeOf(pid int, on focus) place {
 // risk is what clicking there could do.
 func (a aimed) risk() risk {
 	if a.unknown {
+		if found := assessPlace(a.place); found != safe {
+			return found
+		}
 		return risk{unclear, "macOS can't tell what's at that spot"}
 	}
 	return assessClick(a.place, a.control, a.meant)
@@ -1219,11 +1234,13 @@ func (d *Desktop) permit(look func() (plan, error)) (plan, error) {
 		return step, nil
 	case forbidden:
 		return plan{}, notice.Errorf("%s. Don't look for another way to do it; ask them.", step.risk.reason)
-	case unclear:
-		if d.trusted[app] && !d.last.suspicious {
+	case risky, unclear:
+		if !d.last.suspicious && (step.risk.automatic(d.options.PermissionMode, place) || (step.risk.danger == unclear && d.trusted[app])) {
 			return step, nil
 		}
-		always = "Allow Unclear Steps in This App"
+		if step.risk.danger == unclear {
+			always = "Allow Unclear Steps in This App"
+		}
 	}
 
 	detail := "In " + phrase.OrElse(place.app.Name, "an unknown app")

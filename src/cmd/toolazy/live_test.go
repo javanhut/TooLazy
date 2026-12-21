@@ -45,7 +45,7 @@ func models(t *testing.T) string {
 
 func startLive(t *testing.T, mode control.Mode, model string) *live {
 	t.Helper()
-	asked, requests := command{name: "run", provider: provider.OpenAI, baseURL: models(t), model: model, maxTurns: 50, noWidget: true, options: desktop.Options{Images: true}}, 0
+	asked, requests := command{name: "run", provider: provider.OpenAI, baseURL: models(t), model: model, maxTurns: 50, noWidget: true, options: desktop.Options{PermissionMode: desktop.Balanced, Images: true}}, 0
 	first, err := prepare(context.Background(), asked, model, &requests)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestSettingsKeepTheConversation(t *testing.T) {
 		}
 	}
 	now, changed := settings.take()
-	want := desktop.Options{Apps: []string{"Notes"}, Grid: true}
+	want := desktop.Options{PermissionMode: desktop.Balanced, Apps: []string{"Notes"}, Grid: true}
 	if !changed || now.chat != before.chat || now.effort != "high" || now.maxTurns != 7 || !now.local || !reflect.DeepEqual(now.options, want) {
 		t.Errorf("got %+v", now)
 	}
@@ -207,12 +207,13 @@ func TestRememberedSettings(t *testing.T) {
 	}
 	settings := settingsOf(opened)
 	settings.Model, settings.Local, settings.Effort, settings.MaxTurns, settings.Apps = "gemma", true, "low", 9, []string{"Notes"}
+	settings.PermissionMode = desktop.Strict
 	settings.Microphone = false
 	if err := remember(folder, settings); err != nil {
 		t.Fatal(err)
 	}
 	got, err := remembered(folder, opened)
-	if err != nil || !got.local || got.effort != "low" || got.maxTurns != 9 || !reflect.DeepEqual(got.options.Apps, []string{"Notes"}) {
+	if err != nil || got.options.PermissionMode != desktop.Strict || !got.local || got.effort != "low" || got.maxTurns != 9 || !reflect.DeepEqual(got.options.Apps, []string{"Notes"}) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	if got.model != "" || !got.voice {
@@ -226,6 +227,24 @@ func TestRememberedSettings(t *testing.T) {
 		os.WriteFile(filepath.Join(folder, settingsFile), []byte(broken), 0o600)
 		if got, err := remembered(folder, opened); err == nil || !reflect.DeepEqual(got, opened) {
 			t.Errorf("%s: %+v, %v", broken, got, err)
+		}
+	}
+}
+
+func TestPermissionModeChanges(t *testing.T) {
+	for _, mode := range []control.Mode{control.Run, control.Direct, control.MCP} {
+		l := startLive(t, mode, "gemma")
+		for _, value := range []string{desktop.Strict, desktop.Autonomous, desktop.Balanced} {
+			if err := set(l, `{"permission_mode":"`+value+`"}`); err != nil {
+				t.Fatal(err)
+			}
+			now, changed := l.take()
+			if !changed || now.options.PermissionMode != value || l.settings().PermissionMode != value {
+				t.Fatalf("%s failed to apply %s", mode, value)
+			}
+		}
+		if set(l, `{"permission_mode":"invalid"}`) == nil {
+			t.Error("accepted bad mode")
 		}
 	}
 }

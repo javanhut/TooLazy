@@ -25,9 +25,10 @@ import (
 
 // Settings is everything that can change while TooLazy runs.
 type Settings struct {
-	Provider string `json:"provider"`
-	BaseURL  string `json:"base_url"`
-	Model    string `json:"model"`
+	PermissionMode string `json:"permission_mode"`
+	Provider       string `json:"provider"`
+	BaseURL        string `json:"base_url"`
+	Model          string `json:"model"`
 	// Local refuses models that don't provably run on this Mac.
 	Local bool `json:"local"`
 	// Effort is how hard the model thinks. "" leaves it to TooLazy.
