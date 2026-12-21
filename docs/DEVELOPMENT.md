@@ -36,9 +36,11 @@ imlazy build      # or: go build -o toolazy ./src/cmd/toolazy
 imlazy install    # or: sh scripts/install.sh
 ```
 
-The installed app starts itself over first thing (`mac.BecomeItself`), as the same
-process, so that macOS gives permissions to it and not to your terminal. A plain
-build doesn't. Use that one to test what happens with a terminal's permissions.
+Run from a terminal or an AI app, the installed app starts itself over first thing
+(`mac.BecomeItself`), as the same process, so that macOS gives permissions to it and
+not to your terminal. Opened from Finder or Spotlight it doesn't, because macOS would
+then refuse its menu bar item. A plain build never does. Use that one to test what
+happens with a terminal's permissions.
 
 ## Test
 

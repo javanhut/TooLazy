@@ -42,6 +42,14 @@ old=$app
 before=$(identity_of "$old")
 after=$(identity_of "$build/TooLazy.app")
 
+# An app that's running stays the old one, and opening it again only brings that back.
+# MCP servers have arguments, so this leaves them to the AI apps that use them.
+for running in "$app" "$home"; do
+    if pkill -xf "$running/Contents/MacOS/toolazy"; then
+        echo "Quit the TooLazy that was running. Open it again for the new one."
+    fi
+done
+
 mkdir -p "$(dirname "$app")" "$bin"
 rm -rf "$app" "$home" # never two of them
 mv "$build/TooLazy.app" "$app"

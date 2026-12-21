@@ -50,8 +50,32 @@ void tl_copy(char *destination, size_t capacity, const char *source) {
     strlcpy(destination, source, capacity);
 }
 
+@interface TLAppDelegate : NSObject <NSApplicationDelegate>
+@end
+
+@implementation TLAppDelegate
+
+// Opening the app while it runs only sends it this. Without a Dock icon, it's how
+// the person gets back a hidden sloth, or a question that's behind other windows.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    tl_widget_show(1);
+    if (app.modalWindow != nil) {
+        [app activateIgnoringOtherApps:YES];
+        [app.modalWindow makeKeyAndOrderFront:nil];
+    }
+    return NO;
+}
+
+// Quitting from outside, as when logging out, doesn't go through Go.
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    tl_release_held();
+}
+
+@end
+
 void tl_prepare(void) {
     [NSApplication sharedApplication];
+    NSApp.delegate = [[TLAppDelegate alloc] init];  // not retained by NSApp, so never released
     // An accessory app has no Dock icon and doesn't steal focus.
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 }

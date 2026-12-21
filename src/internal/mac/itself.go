@@ -18,12 +18,15 @@ const restarted = "TOOLAZY_RESTARTED"
 
 // Itself is whether macOS gives permissions to TooLazy, and not to the app that
 // started it.
-func Itself() bool { return os.Getenv(restarted) == strconv.Itoa(os.Getpid()) }
+func Itself() bool { return Opened() || os.Getenv(restarted) == strconv.Itoa(os.Getpid()) }
 
 // BecomeItself starts this process over so that macOS sees TooLazy as its own app.
 // That takes the installed app: a plain binary has no identity that lasts, so it
 // goes on with the permissions of the app that started it. So does this if it
 // fails. Call it first of all, because nothing done before survives.
+//
+// An app the person opened already is itself, and must not start over: macOS then
+// no longer takes it for the app it opened, and keeps it out of the menu bar.
 func BecomeItself() {
 	if Itself() {
 		return
