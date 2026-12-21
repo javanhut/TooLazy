@@ -38,7 +38,9 @@ run = ["echo Hello from imlazy!"]
 
 [commands.run]
 desc = "Plan desktop tasks with local Ornith and show replies beside the sloth"
-run = ["sh scripts/run.sh run --voice --local --grid --model toolazy-ornith:16k --effort none"]
+run = [
+  "sh scripts/run.sh run --voice --local --grid --model toolazy-ornith:16k --effort none",
+]
 
 [commands.build]
 desc = "Build the TooLazy binary"
@@ -49,7 +51,7 @@ run.windows = ["go build -o toolazy.exe ./src/cmd/toolazy"]
 [commands.install]
 desc = "Install TooLazy as an app with its own permissions, and the toolazy command"
 run.darwin = ["sh scripts/install.sh"]
-
+dep = ["menubar-install"]
 [commands.menubar]
 desc = "Build the menu bar app and open it"
 run.darwin = ["sh menubar/build.sh open"]
@@ -73,7 +75,7 @@ run = ["go fix ./..."]
 [commands.test]
 desc = "Run Go tests"
 run = ["go test ./..."]
-
+dep = ["menubar-test"]
 [commands.race]
 desc = "Run Go tests with the race detector"
 run = ["go test -race ./..."]
