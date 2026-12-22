@@ -48,6 +48,7 @@ const usage = `toolazy: let any AI use this Mac.
   toolazy run [--model M] [TASK] Choose a model and run a task (no TASK: chat)
   toolazy see                    Print what an AI would see right now
   toolazy displays               List the displays, for --display
+  toolazy remote [on|off|pair]   Use TooLazy from your phone. More: toolazy remote help
   toolazy version                Print which version this is
 
 Options
@@ -216,6 +217,9 @@ func main() {
 		}
 		runInk(displays[0].Bounds, displays[0].Scale, false)
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "remote" {
+		os.Exit(remoteCommand(os.Args[2:]))
 	}
 	arguments, opened := os.Args[1:], mac.Opened()
 	if opened {
@@ -577,13 +581,24 @@ func runTasks(parsed command) error {
 		parsed = first.command
 	}
 	mac.ShowStatus(true, !direct)
-	control := session.New(mac.SetStatus)
+	var away *phones // set before anything else can use the session
+	control := session.New(func(status mac.Status) {
+		mac.SetStatus(status)
+		if away != nil {
+			away.show(status)
+		}
+	})
 	control.Doing(session.Idle)
 	audio := &voice.Local{ListenOnly: !parsed.speak}
 	defer audio.Close()
 	voice := &voice.Voice{Ear: audio, Mouth: audio, Session: control, AloudAlways: parsed.speak, OnScreenOnly: !parsed.speak}
 	sloth := &avatar.Avatar{Session: control, Voice: voice, Apply: styleCaptions}
 	voice.Caption = sloth.Caption
+	say := voice.Say
+	if !direct && kept != "" && claimPhones(kept) {
+		away = newPhones(mac.Secret(remoteSecret), control, sloth.Caption)
+		say = func(text string) { voice.Say(text); away.said(text) }
+	}
 	byHand := &handSwitch{display: parsed.options.Display, control: control, say: voice.Say}
 	control.Local = byHand.asked
 	byHand.changed = mac.ShowCamera
@@ -602,6 +617,7 @@ func runTasks(parsed command) error {
 	settings.requests, settings.voice, settings.audio, settings.sloth = &requests, voice, audio, sloth
 	settings.suggest = mac.RememberModel
 	settings.byHand = byHand
+	settings.phones = away
 	if !direct {
 		settings.key = key
 		settings.tokens = serverToken
@@ -680,8 +696,8 @@ func runTasks(parsed command) error {
 	if settings.wantsWidget() {
 		mac.ShowWidget(true, true)
 	}
-	engine := desktop.New(parsed.options, &desktop.MacHost{}, control)
-	engine.Tell = voice.Say
+	engine := desktop.New(parsed.options, &awayHost{&desktop.MacHost{}, away}, control)
+	engine.Tell = say
 	byHand.attach(engine)
 	defer byHand.off()
 	if parsed.camera {
@@ -690,7 +706,7 @@ func runTasks(parsed command) error {
 	if !parsed.noWidget {
 		engine.Reading = func(text string) { notice.Logf("%s", text) }
 	}
-	worker := agent.New(first.chat, parsed.model, &requests, parsed.maxTurns, func(name string, arguments map[string]any) tool.Result {
+	call := func(name string, arguments map[string]any) tool.Result {
 		switch name {
 		case "captions":
 			return sloth.Restyle(arguments)
@@ -698,8 +714,18 @@ func runTasks(parsed command) error {
 			return byHand.offForModel()
 		}
 		return desktop.CallTool(engine, name, arguments)
-	})
+	}
+	if away != nil {
+		call = away.using(call)
+	}
+	worker := agent.New(first.chat, parsed.model, &requests, parsed.maxTurns, call)
 	worker.Session, worker.Speaker, worker.Situation = control, voice, engine.Situation
+	if away != nil {
+		away.attach(worker)
+		away.engine.Store(engine)
+		away.server.Start()
+		defer away.server.Close()
+	}
 	if parsed.task != "" {
 		control.Add(parsed.task)
 		control.Close() // only this, and what's said or added meanwhile
@@ -712,6 +738,11 @@ func runTasks(parsed command) error {
 	}
 	using := *first
 	err = agent.Work(worker, control, parsed.metrics, func(task string) (string, bool, error) {
+		if away != nil {
+			away.started(task)
+			away.working.Lock()
+			defer away.working.Unlock()
+		}
 		if now, changed := settings.take(); changed {
 			limit(engine, using.options, now.options)
 			if now.chat != using.chat {
@@ -726,8 +757,11 @@ func runTasks(parsed command) error {
 			worker.Limit(now.maxTurns)
 			using = now
 		}
+		if away != nil {
+			away.restrict(engine, using.options.PermissionMode)
+		}
 		return quick(task)
-	}, voice.Say)
+	}, say)
 	voice.Finish()
 	return err
 }

@@ -3,7 +3,8 @@
 //
 // Each TooLazy listens on a Unix socket of its own, in a folder that only the
 // person's account can open. A connection carries one request and one response, each
-// a line of JSON. There's no way to give tasks or to answer approvals here.
+// a line of JSON. There's no way to give tasks or to answer approvals here. Turning on
+// access from a phone, and pairing one, also take a click on the screen.
 package control
 
 import (
@@ -79,6 +80,38 @@ type State struct {
 	// It isn't one of the Settings, because those are remembered, and the camera is
 	// always off until the person asks for it.
 	Camera Switch `json:"camera,omitempty"`
+	// Remote is access from the person's phone, or nil if this TooLazy doesn't have it.
+	Remote *Remote `json:"remote,omitempty"`
+}
+
+// Remote is access from the person's phone.
+type Remote struct {
+	On bool `json:"on"`
+	// Address is where it listens, and Problem why it doesn't.
+	Address string  `json:"address,omitempty"`
+	Problem string  `json:"problem,omitempty"`
+	Phones  []Phone `json:"phones"`
+	// Pairing is whether a phone could use the code that was made last.
+	Pairing bool `json:"pairing"`
+}
+
+// Phone is a paired phone.
+type Phone struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Seen      time.Time `json:"seen"`
+	Connected bool      `json:"connected"`
+}
+
+// RemoteChange is something to do about remote access. Turning it on and pairing a phone
+// also take a click on the screen, because any program could ask for them here.
+type RemoteChange struct {
+	// Do is on, off, pair, unpair or remove. unpair ends the code that pair gave.
+	Do string `json:"do"`
+	// Listen is a private address to use instead of Tailscale's, with on.
+	Listen string `json:"listen,omitempty"`
+	// Phone is the ID or name of the one to remove.
+	Phone string `json:"phone,omitempty"`
 }
 
 // Switch is something that's on or off.
@@ -120,14 +153,17 @@ type Request struct {
 	Do     string  `json:"do,omitempty"`
 	Models *Server `json:"models,omitempty"`
 	// Key is a key for Claude to save. "" removes the one that's saved.
-	Key *string `json:"key,omitempty"`
+	Key    *string       `json:"key,omitempty"`
+	Remote *RemoteChange `json:"remote,omitempty"`
 }
 
 // Response has the state after the request, also if that failed.
 type Response struct {
 	State  State    `json:"state"`
 	Models []string `json:"models,omitempty"`
-	Error  string   `json:"error,omitempty"`
+	// Link is what a phone scans to be paired.
+	Link  string `json:"link,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // Owner is the TooLazy that's controlled. Its methods may be called at any time.
@@ -138,6 +174,7 @@ type Owner interface {
 	Models(ctx context.Context, server Server) ([]string, error)
 	SaveKey(ctx context.Context, key string) error
 	SaveToken(base, value string) error
+	Remote(change RemoteChange) (link string, err error)
 }
 
 // Merge returns settings with a change applied to them.
@@ -186,6 +223,36 @@ func Listen(folder string, owner Owner) (close func(), err error) {
 	return func() { listener.Close() }, nil // which removes the file too
 }
 
+// Ask sends a request to the TooLazy behind a socket.
+func Ask(path string, request Request, patience time.Duration) (response Response, err error) {
+	connection, err := net.DialTimeout("unix", path, patience)
+	if err != nil {
+		return response, err
+	}
+	defer connection.Close()
+	connection.SetDeadline(time.Now().Add(patience))
+	data, err := wire.Encode(request)
+	if err != nil {
+		return response, err
+	}
+	if _, err := connection.Write(append(data, '\n')); err != nil {
+		return response, err
+	}
+	if err := json.NewDecoder(connection).Decode(&response); err != nil {
+		return response, err
+	}
+	if response.Error != "" {
+		return response, errors.New(response.Error)
+	}
+	return response, nil
+}
+
+// Sockets are those of every TooLazy that runs, or did.
+func Sockets(folder string) []string {
+	paths, _ := filepath.Glob(filepath.Join(folder, "*"+suffix))
+	return paths
+}
+
 // sweep removes the sockets of processes that are gone, and one left by an earlier
 // process with our number.
 func sweep(folder string) {
@@ -232,6 +299,8 @@ func answer(line []byte, owner Owner) (response Response) {
 		}
 	case request.Key != nil:
 		err = owner.SaveKey(context.Background(), *request.Key)
+	case request.Remote != nil:
+		response.Link, err = owner.Remote(*request.Remote)
 	}
 	if err != nil {
 		response.Error = err.Error()

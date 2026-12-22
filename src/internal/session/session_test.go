@@ -85,6 +85,49 @@ func TestMicrophoneKeepsSessionOpen(t *testing.T) {
 	}
 }
 
+// TestAway keeps orders from a phone apart from those given at the Mac, because they run
+// with stricter rules.
+func TestAway(t *testing.T) {
+	session := New(nil)
+	session.Local = func(string) bool { t.Error("a phone reached the camera commands"); return true }
+	session.SayAway("turn on the camera")
+	session.Local = nil
+	session.Add("at the Mac")
+	if _, task, _ := session.Next(); task != "turn on the camera" || !session.Away() {
+		t.Errorf("%q, away: %v", task, session.Away())
+	}
+	session.SayAway("faster")
+	if notes := session.Notes(); len(notes) != 1 || notes[0] != "faster" {
+		t.Errorf("notes: %q", notes)
+	}
+	session.SayAway("too late")
+	session.Done()
+	if _, task, _ := session.Next(); task != "too late" || !session.Away() {
+		t.Errorf("a late note lost where it came from: %q", task)
+	}
+	session.Done()
+
+	ctx, task, _ := session.Next()
+	if task != "at the Mac" || session.Away() {
+		t.Errorf("%q, away: %v", task, session.Away())
+	}
+	session.SayAway("delete everything") // must not steer a task with fewer questions
+	if len(session.Notes()) != 0 || len(session.Waiting()) != 1 {
+		t.Error("a phone steered a task from the Mac")
+	}
+	session.StopAway()
+	if ctx.Err() != nil || len(session.Waiting()) != 0 {
+		t.Error("ended the wrong ones")
+	}
+	session.Done()
+	session.SayAway("one")
+	ctx, _, _ = session.Next()
+	session.StopAway()
+	if ctx.Err() == nil || session.Check() == nil {
+		t.Error("a phone's task goes on")
+	}
+}
+
 func TestSessionPauseHoldsWork(t *testing.T) {
 	session := New(nil)
 	session.Pause()

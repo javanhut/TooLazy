@@ -57,6 +57,8 @@ type live struct {
 	tokens func(string) tokenItem
 	// byHand turns the camera on and off, or is nil without control by hand.
 	byHand *handSwitch
+	// phones is access from the person's phone, or nil without it.
+	phones *phones
 
 	// changing is held during a change, which may have to ask a model server.
 	changing sync.Mutex
@@ -340,6 +342,7 @@ func (l *live) State() control.State {
 		Settings: l.settingsLocked(), Sees: l.ready.options.Images, OnGrid: l.ready.options.Grid,
 		Key: key, Camera: camera,
 	}
+	state.Remote = l.phones.state()
 	state.OpenAIToken = l.tokenSource(provider.OpenAIURL)
 	if state.Settings.Provider == provider.OpenAI {
 		state.ServerToken = l.tokenSource(state.Settings.BaseURL)
@@ -376,6 +379,14 @@ func (l *live) Do(action string) error {
 		return notice.Errorf("Unknown action %s", action)
 	}
 	return nil
+}
+
+// Remote turns access from the person's phone on or off, or pairs or removes one.
+func (l *live) Remote(change control.RemoteChange) (string, error) {
+	if l.phones == nil {
+		return "", notice.Errorf("This TooLazy doesn't have remote access. Open the TooLazy app for that, with a model.")
+	}
+	return l.phones.change(change)
 }
 
 // Models lists what a server has, and nothing if it doesn't say.

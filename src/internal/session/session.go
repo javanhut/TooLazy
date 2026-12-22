@@ -29,6 +29,13 @@ const (
 	Handing Activity = "Waiting for you"
 )
 
+// order is a task that waits its turn. away is whether it came from a paired phone,
+// so that the person may not be at the Mac to see what it does.
+type order struct {
+	text string
+	away bool
+}
+
 // Session is what the person controls from outside the AI's work: pausing,
 // stopping, and what to do next. Anything may call it at any time.
 type Session struct {
@@ -43,7 +50,9 @@ type Session struct {
 	resting Activity
 	paused  bool
 	task    string
-	queue   []string
+	// away is whether the current task was given from a paired phone.
+	away    bool
+	queue   []order
 	notes   []string // said while a task runs, for the model to take into account
 	cancel  context.CancelFunc
 	stopped bool // the current task was stopped
@@ -90,8 +99,8 @@ func (s *Session) status() mac.Status {
 	if s.paused {
 		status.Symbol, status.State = "❚❚", "Paused"
 	}
-	for _, task := range s.queue {
-		status.Queue = append(status.Queue, phrase.Clipped(phrase.OneLine(task), 60))
+	for _, waiting := range s.queue {
+		status.Queue = append(status.Queue, phrase.Clipped(phrase.OneLine(waiting.text), 60))
 	}
 	return status
 }
@@ -123,8 +132,46 @@ func (s *Session) Add(task string) {
 		return
 	}
 	if task = strings.TrimSpace(task); task != "" {
-		s.update(func() { s.queue = append(s.queue, task) })
+		s.update(func() { s.queue = append(s.queue, order{text: task}) })
 	}
+}
+
+// SayAway is Say for a paired phone. It only steers a task that came from a phone too,
+// because one given at the Mac may run with fewer questions. Local commands, such as
+// turning on the camera, aren't for someone who isn't there.
+func (s *Session) SayAway(text string) {
+	if text = strings.TrimSpace(text); text == "" {
+		return
+	}
+	s.update(func() {
+		if s.cancel == nil || !s.away {
+			s.queue = append(s.queue, order{text, true})
+			return
+		}
+		s.notes = append(s.notes, text)
+		if s.cut != nil {
+			s.cut()
+		}
+	})
+}
+
+// Away is whether the current task was given from a paired phone.
+func (s *Session) Away() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.away
+}
+
+// StopAway ends the current task if it came from a phone, and forgets the ones waiting
+// that did. Tasks given at the Mac go on.
+func (s *Session) StopAway() {
+	s.update(func() {
+		s.queue = slices.DeleteFunc(s.queue, func(waiting order) bool { return waiting.away })
+		if s.away && s.cancel != nil {
+			s.notes, s.stopped = nil, true
+			s.cancel()
+		}
+	})
 }
 
 // Say passes something on to the task being worked on, or makes it a task if
@@ -143,7 +190,7 @@ func (s *Session) Say(text string) {
 				s.cut()
 			}
 		} else {
-			s.queue = append(s.queue, text)
+			s.queue = append(s.queue, order{text: text})
 		}
 	})
 }
@@ -210,7 +257,11 @@ func (s *Session) Close() { s.update(func() { s.closed = true }) }
 func (s *Session) Waiting() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.queue)
+	var tasks []string
+	for _, waiting := range s.queue {
+		tasks = append(tasks, waiting.text)
+	}
+	return tasks
 }
 
 // Notes takes what was said since the last call.
@@ -237,7 +288,7 @@ func (s *Session) Next() (context.Context, string, bool) {
 		s.mu.Lock()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.task, s.queue = s.queue[0], s.queue[1:]
+	s.task, s.away, s.queue = s.queue[0].text, s.queue[0].away, s.queue[1:]
 	s.cancel, s.stopped, s.activity = cancel, false, Thinking
 	s.announce()
 	return ctx, s.task, true
@@ -249,9 +300,13 @@ func (s *Session) Done() {
 		if s.cancel != nil {
 			s.cancel()
 		}
-		s.task, s.cancel, s.stopped, s.activity = "", nil, false, s.resting
-		s.queue = append(s.notes, s.queue...)
-		s.notes = nil
+		// What was said during a phone's task stays as careful as that one, whoever said it.
+		var late []order
+		for _, note := range s.notes {
+			late = append(late, order{note, s.away})
+		}
+		s.queue = append(late, s.queue...)
+		s.task, s.away, s.cancel, s.stopped, s.activity, s.notes = "", false, nil, false, s.resting, nil
 	})
 }
 

@@ -36,17 +36,31 @@ run = ["echo Hello from imlazy!"]
 # run.darwin = ["go build -o app"]
 # run.windows = ["go build -o app.exe"]
 
+[commands.tailscale]
+desc = "Install Tailscale from Homebrew if it's missing, to use TooLazy from a phone"
+run.linux = ["true"]
+run.darwin = ["sh scripts/tailscale.sh"]
+run.windows = ["ver"]
+
+[commands.tailscale-test]
+desc = "Test that, without installing anything"
+run.linux = ["true"]
+run.darwin = ["sh scripts/tailscale_test.sh"]
+run.windows = ["ver"]
+
 [commands.run]
 desc = "Plan desktop tasks with local Ornith and show replies beside the sloth"
 run = [
   "sh scripts/run.sh run --voice --local --grid --model toolazy-ornith:16k --effort none",
 ]
+dep = ["tailscale"]
 
 [commands.build]
 desc = "Build the TooLazy binary"
 run.linux = ["go build -o toolazy ./src/cmd/toolazy"]
 run.darwin = ["go build -o toolazy ./src/cmd/toolazy"]
 run.windows = ["go build -o toolazy.exe ./src/cmd/toolazy"]
+dep = ["tailscale"]
 
 [commands.host]
 desc = "Build the native parts (needs Rust) for plain builds and tests to use"
@@ -56,7 +70,8 @@ run.darwin = ["sh scripts/build-overlay.sh"]
 [commands.install]
 desc = "Install TooLazy as an app with its own permissions, and the toolazy command"
 run.darwin = ["sh scripts/install.sh"]
-dep = ["menubar-install"]
+dep = ["tailscale", "menubar-install"]
+
 [commands.menubar]
 desc = "Build the menu bar app and open it"
 run.darwin = ["sh menubar/build.sh open"]
@@ -81,7 +96,8 @@ run = ["go fix ./..."]
 [commands.test]
 desc = "Run Go tests"
 run = ["go test ./..."]
-dep = ["host", "menubar-test"]
+dep = ["host", "menubar-test", "tailscale-test"]
+
 [commands.race]
 desc = "Run Go tests with the race detector"
 run = ["go test -race ./..."]

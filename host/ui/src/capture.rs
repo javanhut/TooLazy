@@ -153,7 +153,7 @@ fn ours(pid: i32) -> bool {
 }
 
 /// Shows a display, limited to the apps with these pids. None is everything but us
-/// and our window hosts.
+/// and our window hosts. The menu bar app is never shown: it may have a pairing code open.
 unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<Retained<SCContentFilter>, String> {
     let (send, wait) = mpsc::channel();
     let done = RcBlock::new(move |content: *mut SCShareableContent, problem: *mut NSError| {
@@ -167,8 +167,12 @@ unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<Retained<SCConten
     let shown = content.displays().iter().find(|candidate| candidate.displayID() == display);
     let shown = shown.ok_or("that display isn't available for capture")?;
 
-    let wanted = |pid| pids.map_or_else(|| ours(pid), |pids| pids.contains(&pid));
-    let chosen: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|app| wanted(app.processID())).collect();
+    let menu_bar = |app: &SCRunningApplication| unsafe { app.bundleIdentifier() }.to_string() == "toolazy.menubar";
+    let wanted = |app: &SCRunningApplication| match pids {
+        None => ours(app.processID()) || menu_bar(app),
+        Some(pids) => pids.contains(&app.processID()) && !menu_bar(app),
+    };
+    let chosen: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|app| wanted(app)).collect();
     let (chosen, none) = (NSArray::from_retained_slice(&chosen), NSArray::new());
     let filter = SCContentFilter::alloc();
     Ok(match pids {

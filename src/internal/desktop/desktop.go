@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -58,6 +59,8 @@ type Desktop struct {
 	// the list of what's there. streaming is whether they've started coming.
 	sees, streaming bool
 	askedToSee      bool
+	// capturing is the size of the pictures being captured, for Glimpse, or nil.
+	capturing atomic.Pointer[image.Point]
 	// Any real mouse or keyboard input after batchStart ends the current batch.
 	batchStart time.Time
 	// trusted are the apps in which unclear steps needn't be asked about.
@@ -113,6 +116,10 @@ func (d *Desktop) SetPermissionMode(mode string) {
 	}
 }
 
+// Distrust forgets the apps in which unclear steps needn't be asked about. Call it
+// between tasks.
+func (d *Desktop) Distrust() { clear(d.trusted) }
+
 // Serve goes on for another model, which hasn't seen anything yet. images and grid
 // are as in Options. Call it between tasks.
 func (d *Desktop) Serve(images, grid bool) {
@@ -125,6 +132,7 @@ func (d *Desktop) Serve(images, grid bool) {
 // off limits now.
 func (d *Desktop) Limit(apps []string) {
 	d.options.Apps = apps
+	d.capturing.Store(nil)
 	d.host.StopScreen()
 	d.streaming = false
 	d.last, d.refused = observation{number: d.last.number}, nil
@@ -448,6 +456,7 @@ func (d *Desktop) prepare() error {
 		d.ready = true
 	}
 	if d.sees = d.host.CanSee(); !d.sees {
+		d.capturing.Store(nil)
 		d.streaming, d.last.frame = false, nil
 		return nil
 	}
@@ -494,8 +503,10 @@ func (d *Desktop) chooseDisplay() error {
 
 func (d *Desktop) startScreen() error {
 	if err := d.host.StartScreen(d.screen.Display, d.allowed(), d.screen.Width, d.screen.Height); err != nil {
+		d.capturing.Store(nil)
 		return notice.Errorf("Couldn't capture the screen: %v", err)
 	}
+	d.capturing.Store(&image.Point{X: d.screen.Width, Y: d.screen.Height})
 	return nil
 }
 

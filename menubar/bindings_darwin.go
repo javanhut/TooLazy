@@ -19,6 +19,9 @@ var (
 	nativeTell        func(*byte, *byte)
 	nativeRunningApps func() *byte
 	nativeEditMenu    func()
+	nativeCodeShow    func(*byte, *byte, *byte, int32)
+	nativeCodeOpen    func() int32
+	nativeCodeClose   func()
 )
 var freeHost func(unsafe.Pointer)
 
@@ -44,6 +47,9 @@ func init() {
 	purego.RegisterLibFunc(&nativeTell, h, "tl_tell")
 	purego.RegisterLibFunc(&nativeRunningApps, h, "tl_running_apps")
 	purego.RegisterLibFunc(&nativeEditMenu, h, "tl_edit_menu")
+	purego.RegisterLibFunc(&nativeCodeShow, h, "tl_code_show")
+	purego.RegisterLibFunc(&nativeCodeOpen, h, "tl_code_open")
+	purego.RegisterLibFunc(&nativeCodeClose, h, "tl_code_close")
 }
 
 func terminated(s string) *byte { return &append([]byte(s), 0)[0] }

@@ -15,6 +15,7 @@ mod ask;
 mod audio;
 mod ax;
 mod capture;
+mod code;
 mod fixture;
 mod guide;
 mod input;

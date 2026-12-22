@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ordered records what the menu had done.
@@ -21,6 +22,10 @@ func (o *ordered) removeKey()                         { o.last = "remove key" }
 func (o *ordered) addApp()                            { o.last = "add app" }
 func (o *ordered) openTooLazy()                       { o.last = "open" }
 func (o *ordered) forget()                            { o.last = "forget" }
+func (o *ordered) remote(do string)                   { o.last = "remote " + do }
+func (o *ordered) pairPhone()                         { o.last = "pair" }
+func (o *ordered) stopEverything()                    { o.last = "stop everything" }
+func (o *ordered) removePhone(one phone)              { o.last = "remove " + one.ID }
 func (o *ordered) quitTooLazy()                       { o.last = "quit all" }
 func (o *ordered) quit()                              { o.last = "quit" }
 
@@ -40,6 +45,54 @@ func find(entries []entry, path ...string) (entry, bool) {
 		}
 	}
 	return entry{}, false
+}
+
+func TestRemoteAccess(t *testing.T) {
+	now, person := example(), &ordered{}
+	if _, found := find(menu(view{all: []state{now}, now: now}, person), "Remote Access"); found {
+		t.Error("offered by a TooLazy without it")
+	}
+	phones := []phone{{ID: "1", Name: "Pixel", Connected: true}}
+	for _, test := range []struct {
+		remote     remote
+		path, want string
+	}{
+		{remote{}, "Remote Access: Off/Turn On", "remote on"},
+		{remote{Phones: phones}, "Remote Access: Off/Pixel (connected)/Remove", "remove 1"},
+		{remote{On: true, Address: "100.80.0.2:8717"}, "Remote Access: On/Turn Off", "remote off"},
+		{remote{On: true, Address: "100.80.0.2:8717"}, "Remote Access: On/Pair a Phone", "pair"},
+		{remote{On: true, Problem: "no Tailscale"}, "Remote Access: On/Stop Everything", "stop everything"},
+		{remote{On: true, Phones: phones}, "Remote Access: On/Pixel/Remove", "remove 1"},
+	} {
+		now.Remote = &test.remote
+		chosen, found := find(menu(view{all: []state{now}, now: now}, person), strings.Split(test.path, "/")...)
+		if !found || chosen.choose == nil {
+			t.Errorf("no %s", test.path)
+			continue
+		}
+		if chosen.choose(); person.last != test.want {
+			t.Errorf("%s: got %q, want %q", test.path, person.last, test.want)
+		}
+	}
+	now.Remote = &remote{On: true, Problem: "waiting for Tailscale"}
+	if _, found := find(menu(view{all: []state{now}, now: now}, person), "Remote Access", "Not reachable: waiting"); !found {
+		t.Error("doesn't say why phones can't connect")
+	}
+	if pair, _ := find(menu(view{all: []state{now}, now: now}, person), "Remote Access", "Pair a Phone"); !pair.disabled {
+		t.Error("offers a code without an address to put in it")
+	}
+	now.Remote = &remote{}
+	if _, found := find(menu(view{all: []state{now}, now: now}, person), "Remote Access", "Pair a Phone"); found {
+		t.Error("offers a code while remote access is off")
+	}
+	if _, found := find(menu(view{all: []state{now}, now: now}, person), "Remote Access", "No phones are paired"); !found {
+		t.Error("doesn't say that no phones are paired")
+	}
+	seen := time.Date(2026, 12, 3, 9, 5, 0, 0, time.Local)
+	now.Remote = &remote{Phones: []phone{{ID: "1", Name: "Pixel", Seen: seen}}}
+	if _, found := find(menu(view{all: []state{now}, now: now}, person), "Remote Access", "Pixel", "Last seen 3 Dec 09:05"); !found {
+		t.Error("doesn't say when a phone was last used")
+	}
 }
 
 func TestChoices(t *testing.T) {
