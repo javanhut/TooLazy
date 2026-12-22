@@ -19,10 +19,11 @@ const tooLazy = "toolazy"
 
 // app connects the menu to TooLazy. Only loop uses it, one thing after another.
 type app struct {
-	folder string
-	shown  view
-	screen screen
-	todo   chan func()
+	folder  string
+	shown   view
+	screen  screen
+	pairing pairing
+	todo    chan func()
 
 	// listed is the server whose models are shown, and when it was asked.
 	listed   listing
@@ -48,7 +49,7 @@ func main() {
 			log.Fatal(err)
 		}
 		todo := make(chan func(), 8)
-		go (&app{folder: folder, todo: todo, screen: screen{do: todo}}).loop()
+		go (&app{folder: folder, todo: todo, screen: screen{do: todo}, pairing: pairing{window: codeWindow{}}}).loop()
 	}, nil)
 }
 
@@ -79,6 +80,7 @@ func (a *app) refresh() {
 	a.shown.now = pick(a.shown.all, a.shown.now.PID)
 	_, err := os.Stat(a.settingsFile())
 	a.shown.kept = err == nil
+	a.pairing.check(a.shown.all)
 	a.listModels()
 	a.screen.show(menu(a.shown, a))
 }
@@ -213,6 +215,46 @@ func (a *app) removeKey() {
 	if confirm("Remove the saved Claude API key?", "TooLazy then can't use Claude until you enter one again. The key itself stays valid.", "Remove") {
 		none := ""
 		a.send(request{Key: &none})
+	}
+}
+
+// remote turns access from phones on or off. Turning it on waits for a click in a
+// question from TooLazy itself, so the menu doesn't.
+func (a *app) remote(do string) {
+	socket := a.shown.now.socket
+	go func() {
+		if _, err := ask(socket, request{Remote: &remoteChange{Do: do}}, slow); err != nil {
+			tell("Remote access", err.Error())
+		}
+	}()
+}
+
+// pairPhone shows a code, once the person clicks Allow in TooLazy's question.
+func (a *app) pairPhone() {
+	socket := a.shown.now.socket
+	go func() {
+		got, err := ask(socket, request{Remote: &remoteChange{Do: "pair"}}, slow)
+		if err != nil {
+			tell("Couldn't pair a phone", err.Error())
+			return
+		}
+		a.todo <- func() {
+			if err := a.pairing.show(socket, got.Link); err != nil {
+				tell("Couldn't show the code", err.Error())
+			}
+		}
+	}()
+}
+
+func (a *app) stopEverything() {
+	if err := stopAll(a.shown.all); err != nil {
+		tell("Not everything stopped", err.Error()+"\nPress Escape twice, or quit TooLazy.")
+	}
+}
+
+func (a *app) removePhone(one phone) {
+	if confirm("Remove "+one.Name+"?", "It's disconnected at once, and what phones asked for stops. To use it again, pair it again.", "Remove") {
+		a.send(request{Remote: &remoteChange{Do: "remove", Phone: one.ID}})
 	}
 }
 

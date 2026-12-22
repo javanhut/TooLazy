@@ -3,7 +3,7 @@
 A small app that shows the settings of a running TooLazy in the menu bar, under
 TooLazy's sloth, and changes them while it runs. It's a Go module of its own, with
 [fyne.io/systray](https://github.com/fyne-io/systray) for the menu, so TooLazy itself
-still has no dependencies.
+doesn't need it.
 
 ```sh
 sh menubar/build.sh            # build .build/TooLazy Menu Bar.app
@@ -41,6 +41,13 @@ same one. If TooLazy can't use what you chose, it says why and nothing changes.
 - **Several at once:** with more than one TooLazy running, such as one for Claude and one
   of your own, choose which under **Controlling**. One that works for another AI app has
   fewer settings, because that app chooses the model.
+- **Remote Access** is for [your phone](../docs/REMOTE.md), and off until you turn it on.
+  TooLazy asks you to click **Allow** for **Turn On** and **Pair a Phone**, as it does for
+  the `toolazy remote` commands. The code to scan goes away once it's used, after two
+  minutes, or when you close it, and then doesn't work any more. Each paired phone is
+  listed with when it was last used, and **Remove** ends its access at once. **Turn Off**
+  also stops what phones asked for. **Stop Everything and Turn Off** ends the tasks of every
+  TooLazy that's running too.
 - **A Claude API key** goes in **Claude API Key…**, or in the question you get when you
   choose Claude without one. It's hidden as you type or paste it. TooLazy checks it with
   Anthropic and keeps it in your login keychain, not in its settings file, and only sends
@@ -60,10 +67,12 @@ in a folder only your account can open. A connection is one line of JSON each wa
 {"do": "quit"}
 {"models": {"provider": "openai", "base_url": "http://localhost:11434/v1"}}
 {"key": "sk-ant-..."}
+{"remote": {"do": "off"}}
 {}
 ```
 
 Every answer has the `state`, and an `error` if it was refused. The state says where the
-key for Claude comes from, but never the key. Tasks and approvals can't
+key for Claude comes from, but never the key. `remote` turning on or pairing waits for a
+click on the screen. Tasks and approvals can't
 be given this way. TooLazy's AI can't click or type in this app, so it can't loosen its
 own limits. The other side is `src/internal/control` and `src/cmd/toolazy/live.go`.

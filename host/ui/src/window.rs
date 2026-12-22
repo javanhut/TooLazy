@@ -99,7 +99,7 @@ pub unsafe extern "C" fn host_pixels(window: *mut Window, x: i32, y: i32, w: i32
     })
 }
 
-unsafe fn picture(rgba: &[u8], w: usize, h: usize) -> Option<objc2_core_foundation::CFRetained<CGImage>> {
+pub unsafe fn picture(rgba: &[u8], w: usize, h: usize) -> Option<objc2_core_foundation::CFRetained<CGImage>> {
     let data = CFData::from_bytes(rgba); // a copy
     let provider = CGDataProvider::with_cf_data(Some(&data));
     let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB));

@@ -56,6 +56,10 @@ Use the existing `ear`, `mouth` and `speaker` interfaces. The widget shows actua
 
 Show partial transcripts as feedback. Dispatch each settled utterance once, suppress playback echo and handle stop or mute locally. Stream complete sentences to speech output. When interrupted, silence playback, cancel the obsolete reply and preserve only what was heard through `Reached` and `Cut`. Drop stale audio and replies by task or turn ID. If playback fails, continue in text. Measure time to first text, first speech, first action and stop response separately.
 
+## From a phone
+
+A paired phone is one more way to give tasks to the same session, and one more place to answer the same questions. It adds no other path to the desktop: `src/internal/remote` can only give a task, stop, pause, resume, look at the captured picture, answer an open question and turn itself off. Tasks from a phone run in Strict mode whatever is set at the Mac, and a phone can't steer a task that was given at the Mac. Turning remote access on, pairing, and going on after Escape twice stay with the person at the Mac. [Remote access](REMOTE.md) has the protocol and the threat model.
+
 ## Platform boundaries
 
 ### macOS first use

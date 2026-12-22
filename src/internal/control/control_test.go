@@ -42,7 +42,13 @@ func (f *fakeOwner) Models(_ context.Context, server Server) ([]string, error) {
 	return []string{server.BaseURL}, nil
 }
 
-func (f *fakeOwner) SaveToken(base, value string) error          { f.key = value; return nil }
+func (f *fakeOwner) SaveToken(base, value string) error { f.key = value; return nil }
+func (f *fakeOwner) Remote(change RemoteChange) (string, error) {
+	if change.Do != "pair" {
+		return "", errors.New("no " + change.Do)
+	}
+	return "toolazy://pair", nil
+}
 func (f *fakeOwner) SaveKey(_ context.Context, key string) error { f.key = key; return nil }
 
 // ask sends a line and returns what comes back, or "" if that's nothing.
@@ -100,6 +106,12 @@ func TestRequests(t *testing.T) {
 		if got, raw := ask(t, path, `{"key":"`+key+`"}`); got.Error != "" || owner.key != key || strings.Contains(raw, "sk-secret") {
 			t.Errorf("key %q: %s", key, raw)
 		}
+	}
+	if got, err := Ask(path, Request{Remote: &RemoteChange{Do: "pair"}}, patience); err != nil || got.Link != "toolazy://pair" {
+		t.Errorf("pair: %+v, %v", got, err)
+	}
+	if _, err := Ask(path, Request{Remote: &RemoteChange{Do: "on"}}, patience); err == nil || err.Error() != "no on" {
+		t.Errorf("on: %v", err)
 	}
 	if got, _ := ask(t, path, `nonsense`); got.Error == "" {
 		t.Error("nonsense was fine")

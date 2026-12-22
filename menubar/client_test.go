@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -34,6 +35,38 @@ func fake(t *testing.T, folder, name, answer string) (string, *string) {
 		}
 	}()
 	return path, asked
+}
+
+// fakeAll is like fake, but keeps all that was asked.
+func fakeAll(t *testing.T, folder, name string) (string, func() []string) {
+	t.Helper()
+	path := filepath.Join(folder, name)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	var mu sync.Mutex
+	var asked []string
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			line, _ := bufio.NewReader(connection).ReadString('\n')
+			mu.Lock()
+			asked = append(asked, strings.TrimSpace(line))
+			mu.Unlock()
+			io.WriteString(connection, `{"state":{"pid":1}}`+"\n")
+			connection.Close()
+		}
+	}()
+	return path, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return asked
+	}
 }
 
 func TestRunningAndAsking(t *testing.T) {

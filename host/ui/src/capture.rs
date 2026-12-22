@@ -6,6 +6,7 @@ use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread};
+use objc2_app_kit::NSRunningApplication;
 use objc2_core_foundation::{CFRetained, CFString, CGRect};
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{
@@ -24,6 +25,7 @@ use std::time::Duration;
 /// A blinking text cursor, in square points, shouldn't look like the app is still busy.
 const DIRTY_AREA: f64 = 400.;
 const PATIENCE: Duration = Duration::from_secs(10);
+const MENU_BAR: &str = "toolazy.menubar";
 
 extern "C" {
     fn CGRectMakeWithDictionaryRepresentation(from: *const AnyObject, rect: *mut CGRect) -> bool;
@@ -36,8 +38,11 @@ struct Capture {
     changed: f64,
     /// What the current stream shows: the display, and the size of the picture.
     shows: (u32, i32, i32),
+    /// The menu bar apps it leaves out, or None if it only shows chosen apps.
+    without: Option<Vec<i32>>,
 }
-static CAPTURE: Mutex<Passed<Capture>> = Mutex::new(Passed(Capture { stream: None, frame: None, changed: 0., shows: (0, 0, 0) }));
+static CAPTURE: Mutex<Passed<Capture>> =
+    Mutex::new(Passed(Capture { stream: None, frame: None, changed: 0., shows: (0, 0, 0), without: None }));
 
 impl Capture {
     fn is(&self, stream: &SCStream) -> bool {
@@ -152,9 +157,18 @@ fn ours(pid: i32) -> bool {
     read == size && unsafe { info.assume_init() }.pbi_ppid == own
 }
 
+/// Whether a menu bar app is running that a capture without these doesn't leave out,
+/// because it started later. Its pairing code could then be in the picture.
+fn exposed(without: &Option<Vec<i32>>) -> bool {
+    let Some(without) = without else { return false };
+    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(MENU_BAR));
+    running.iter().any(|app| !without.contains(&app.processIdentifier()))
+}
+
 /// Shows a display, limited to the apps with these pids. None is everything but us
-/// and our window hosts.
-unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<Retained<SCContentFilter>, String> {
+/// and our window hosts. The menu bar app is never shown: it may have a pairing code open.
+/// Also returns what goes in [`Capture::without`].
+unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<(Retained<SCContentFilter>, Option<Vec<i32>>), String> {
     let (send, wait) = mpsc::channel();
     let done = RcBlock::new(move |content: *mut SCShareableContent, problem: *mut NSError| {
         let _ = send.send(Passed((Retained::retain(content), Retained::retain(problem))));
@@ -167,18 +181,24 @@ unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<Retained<SCConten
     let shown = content.displays().iter().find(|candidate| candidate.displayID() == display);
     let shown = shown.ok_or("that display isn't available for capture")?;
 
-    let wanted = |pid| pids.map_or_else(|| ours(pid), |pids| pids.contains(&pid));
-    let chosen: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|app| wanted(app.processID())).collect();
+    let menu_bar = |app: &SCRunningApplication| unsafe { app.bundleIdentifier() }.to_string() == MENU_BAR;
+    let wanted = |app: &SCRunningApplication| match pids {
+        None => ours(app.processID()) || menu_bar(app),
+        Some(pids) => pids.contains(&app.processID()) && !menu_bar(app),
+    };
+    let chosen: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|app| wanted(app)).collect();
+    let without = pids.is_none().then(|| chosen.iter().filter(|app| menu_bar(app)).map(|app| app.processID()).collect());
     let (chosen, none) = (NSArray::from_retained_slice(&chosen), NSArray::new());
     let filter = SCContentFilter::alloc();
-    Ok(match pids {
+    let filter = match pids {
         None => SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(filter, &shown, &chosen, &none),
         Some(_) => SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(filter, &shown, &chosen, &none),
-    })
+    };
+    Ok((filter, without))
 }
 
 unsafe fn start(display: u32, pids: Option<&[i32]>, width: i32, height: i32) -> Result<(), String> {
-    let filter = filter(display, pids)?;
+    let (filter, without) = filter(display, pids)?;
     let how = SCStreamConfiguration::new();
     how.setWidth(width as usize);
     how.setHeight(height as usize);
@@ -204,6 +224,7 @@ unsafe fn start(display: u32, pids: Option<&[i32]>, width: i32, height: i32) -> 
         let mut capture = CAPTURE.lock().unwrap();
         capture.0.stream = Some((stream.clone(), output));
         capture.0.shows = (display, width, height);
+        capture.0.without = without;
     }
     let (started, wait) = handler();
     stream.startCaptureWithCompletionHandler(Some(&started));
@@ -253,7 +274,8 @@ unsafe fn told(result: Result<(), String>, error: *mut c_char, capacity: i32) ->
 }
 
 /// Starts streaming a display into a width x height image, unless that is already
-/// running; a different display or size replaces the current stream. pids limits it to
+/// running; a different display or size, or a menu bar app that started since, replaces
+/// the current stream. pids limits it to
 /// those apps, so none means an empty picture; a count of -1 captures everything but our
 /// own windows and those of our window hosts. 1 on success, else error says why.
 #[no_mangle]
@@ -268,7 +290,8 @@ pub unsafe extern "C" fn tl_screen_start(
 ) -> i32 {
     autoreleasepool(|_| {
         if let Some((_, shows)) = current() {
-            if shows == (display, width, height) {
+            let without = CAPTURE.lock().unwrap().0.without.clone();
+            if shows == (display, width, height) && !exposed(&without) {
                 return 1;
             }
             tl_screen_stop();
@@ -282,12 +305,19 @@ pub unsafe extern "C" fn tl_screen_start(
 #[no_mangle]
 pub unsafe extern "C" fn tl_screen_refresh(pids: *const i32, count: i32, error: *mut c_char, capacity: i32) -> i32 {
     autoreleasepool(|_| {
-        let Some((stream, (display, _, _))) = current() else {
+        let Some((stream, (display, width, height))) = current() else {
             return 1; // the next start reads the apps anyway
         };
         let update = || {
+            let (filter, without) = filter(display, chosen(pids, count))?;
+            let known = CAPTURE.lock().unwrap().0.without.clone();
+            if without.iter().flatten().any(|pid| !known.iter().flatten().any(|old| old == pid)) {
+                // The newest frame may show it, and a still screen wouldn't bring another.
+                tl_screen_stop();
+                return start(display, chosen(pids, count), width, height);
+            }
             let (updated, wait) = handler();
-            stream.updateContentFilter_completionHandler(&*filter(display, chosen(pids, count))?, Some(&updated));
+            stream.updateContentFilter_completionHandler(&filter, Some(&updated));
             match wait.recv_timeout(PATIENCE) {
                 Err(_) => Err("macOS took too long to update it".into()),
                 Ok(Passed(Some(problem))) => Err(reason(Some(problem))),
@@ -310,13 +340,21 @@ pub unsafe extern "C" fn tl_screen_stop() {
 }
 
 /// Copies the newest frame into dst as tightly packed RGBA. 1 on success, 0 if there is
-/// none of that size.
+/// none of that size, or if it may show a menu bar app until the next tl_screen_start.
 #[no_mangle]
 pub unsafe extern "C" fn tl_screen_copy(dst: *mut u8, width: i32, height: i32) -> i32 {
     if dst.is_null() || width <= 0 || height <= 0 {
         return 0;
     }
-    let Some(frame) = CAPTURE.lock().unwrap().0.frame.clone() else { return 0 };
+    let (frame, without) = {
+        let capture = CAPTURE.lock().unwrap();
+        (capture.0.frame.clone(), capture.0.without.clone())
+    };
+    let Some(frame) = frame else { return 0 };
+    // After taking the frame, so an app that was running by then is noticed.
+    if autoreleasepool(|_| exposed(&without)) {
+        return 0;
+    }
     let (width, height) = (width as usize, height as usize);
     if CVPixelBufferGetWidth(&frame) != width || CVPixelBufferGetHeight(&frame) != height {
         return 0;

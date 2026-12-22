@@ -14,6 +14,7 @@ is under `src/`, and the native host, in Rust, in `host/`. There is no Objective
 | `src/internal/session` | How the person steers: tasks, notes, pause and stop. |
 | `src/internal/voice` | Listening, and speaking replies. |
 | `src/internal/control` | The socket on which the menu bar app sees and changes settings. `live.go` in `src/cmd/toolazy` carries them out. |
+| `src/internal/remote` | Access from paired phones: the server, pairing, limits and approvals. It knows nothing about the Mac, which is `phones.go` in `src/cmd/toolazy`. `remotetest` in it is a stand-in for the Android app's tests. See [Remote access](REMOTE.md). |
 | `src/internal/avatar` | The sloth on the screen. |
 | `src/internal/mcp` | The MCP server. |
 | `src/internal/version` | Which version this is, and checking for a newer one. |
@@ -57,6 +58,11 @@ imlazy build      # or: go build -o toolazy ./src/cmd/toolazy
 imlazy install    # or: sh scripts/install.sh
 imlazy menubar    # or: sh menubar/build.sh open
 ```
+
+`imlazy build`, `install` and `run` first run `scripts/tailscale.sh`, which installs
+Tailscale from Homebrew if it's missing. It always succeeds, so it can't stop a build.
+`imlazy tailscale` does only that, and `imlazy tailscale-test` tests it without
+installing anything. Automatic updates don't run it.
 
 `scripts/identity.sh` picks the signing key for every script that builds an app, so
 macOS permissions survive rebuilds. Without a key they stop; `sh scripts/dev-key.sh`
@@ -109,6 +115,12 @@ TOOLAZY_LIVE=1 go test -run Live -v ./src/internal/desktop
 
 # With a model that's installed in Ollama, on the simulated Mac.
 TOOLAZY_LOCAL_MODEL=gemma4:latest go test -run LocalModel -v ./src/internal/desktop
+```
+
+The parser of what phones send also has a fuzz test:
+
+```sh
+go test -fuzz FuzzRequest -fuzztime 1m ./src/internal/remote
 ```
 
 Tests are next to what they test. Those that go all the way from a model, an MCP

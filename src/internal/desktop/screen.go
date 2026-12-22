@@ -34,6 +34,21 @@ func (s Screen) pixel(point mac.Point) (x, y int) {
 	return int(at.X), int(at.Y)
 }
 
+// Glimpse is the newest picture for the person to look at from elsewhere, or nil if the
+// screen isn't being captured. Unlike the rest it may be called at any time, because it
+// changes nothing about what the model has seen.
+func (d *Desktop) Glimpse() []byte {
+	size := d.capturing.Load()
+	if size == nil {
+		return nil
+	}
+	return encodeFrame(d.host.Frame(size.X, size.Y))
+}
+
+// Capture starts capturing the screen for Glimpse, if it can. Unlike See, it leaves what
+// the model was last shown as it is, so steps based on that still hold.
+func (d *Desktop) Capture() error { return d.prepare() }
+
 // encodeFrame makes a JPEG of a frame, or nil if there is none.
 func encodeFrame(frame *image.RGBA) []byte {
 	if frame == nil {

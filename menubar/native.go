@@ -52,3 +52,16 @@ func tell(title, detail string) {
 func runningApps() []string { return strings.Split(taken(nativeRunningApps()), "\n") }
 
 func allowEditing() { nativeEditMenu() }
+
+// codeWindow is the window for a pairing code.
+type codeWindow struct{}
+
+func (codeWindow) show(title, detail string, rgba []byte, side int) {
+	text := passed(title, detail)
+
+	nativeCodeShow(text[0], text[1], &rgba[0], int32(side))
+}
+
+func (codeWindow) open() bool { return nativeCodeOpen() != 0 }
+
+func (codeWindow) close() { nativeCodeClose() }

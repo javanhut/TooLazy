@@ -60,8 +60,32 @@ type state struct {
 	// Camera is "on" or "off". It's "" if TooLazy has no control by hand, or is too
 	// old to switch it from here.
 	Camera string `json:"camera"`
+	// Remote is nil if TooLazy has no remote access, or is too old for it.
+	Remote *remote `json:"remote"`
 
 	socket string
+}
+
+// remote is access from the person's phone.
+type remote struct {
+	On      bool    `json:"on"`
+	Address string  `json:"address"`
+	Problem string  `json:"problem"`
+	Phones  []phone `json:"phones"`
+	// Pairing is whether a phone could still use the code that's shown.
+	Pairing bool `json:"pairing"`
+}
+
+type phone struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Seen      time.Time `json:"seen"`
+	Connected bool      `json:"connected"`
+}
+
+type remoteChange struct {
+	Do    string `json:"do"` // on, off, pair, unpair or remove
+	Phone string `json:"phone,omitempty"`
 }
 
 const (
@@ -87,11 +111,13 @@ type request struct {
 	Do     string         `json:"do,omitempty"`
 	Models *server        `json:"models,omitempty"`
 	Key    *string        `json:"key,omitempty"` // "" removes it
+	Remote *remoteChange  `json:"remote,omitempty"`
 }
 
 type response struct {
 	State  state    `json:"state"`
 	Models []string `json:"models"`
+	Link   string   `json:"link"` // for a phone to scan
 	Error  string   `json:"error"`
 }
 

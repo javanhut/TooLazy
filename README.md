@@ -1,6 +1,6 @@
 # TooLazy
 
-Lets any AI see and control your Mac, in the spirit of OpenAI's Skydive. One native binary written in Go, with no third-party dependencies.
+Lets any AI see and control your Mac, in the spirit of OpenAI's Skydive. One native binary written in Go, with next to no third-party dependencies.
 
 ## Set up
 
@@ -11,6 +11,8 @@ sh scripts/dev-key.sh    # once per Mac; see "Keep the permissions" below
 imlazy install           # or: sh scripts/install.sh
 toolazy doctor --request
 ```
+
+`imlazy install`, `build` and `run` also install [Tailscale](https://tailscale.com) with Homebrew if your Mac doesn't have it, for [using TooLazy from your phone](#from-your-phone). Its installer asks for your password. TooLazy never opens it or signs in: do that yourself if you want to use it. Without Homebrew, a terminal or your password, it says so and goes on, as TooLazy works without Tailscale. The `sh` and `go` commands leave it out.
 
 This puts `TooLazy.app` in `/Applications` (or `~/Applications` if you can't write there), and a `toolazy` command for it in `GOBIN`, or in `$(go env GOPATH)/bin` if that's unset. Add that to your PATH.
 
@@ -133,6 +135,22 @@ Leave out the task to chat. You can keep typing while it works: tasks wait their
 ### The menu bar app
 
 `imlazy menubar-install` (or `sh menubar/build.sh install`) adds a second app, with the sloth as its icon. It shows the settings of the TooLazy that's running and changes them live: model, server, thinking, allowed apps, display, microphone, camera, spoken replies and more. Use **API Tokens** for OpenAI and compatible servers or **Claude API Key** for Anthropic. Both mask input and save credentials in macOS Keychain. What a task depends on changes once that task is done. [More about it](menubar/README.md).
+
+### From your phone
+
+With the [TooLazy app for Android](docs/REMOTE.md), you can talk or type to TooLazy from anywhere, see the screen, and answer its questions. It's off until you turn it on, and works over your own [Tailscale](https://tailscale.com) network, so nothing on your Mac is open to the internet.
+
+Under **Remote Access** in the [menu bar app](menubar/README.md), you turn it on or off, pair a phone, see and remove the paired ones, and stop everything. Turning it on and pairing also ask you to click **Allow**. In a terminal, it's:
+
+```sh
+toolazy remote on             # then click Allow on the screen
+toolazy remote pair           # and again; shows a code for the phone to scan
+toolazy remote                # shows whether it's on, and the paired phones
+toolazy remote remove NAME
+toolazy remote off
+```
+
+Tasks from a phone always run in **Strict** mode, and allowing a risky step there takes your fingerprint, face or PIN. [How it works, and what it protects against](docs/REMOTE.md).
 
 ### Voice
 
@@ -261,6 +279,7 @@ The [development guide](docs/DEVELOPMENT.md) describes every package, and where 
 
 - [Development](docs/DEVELOPMENT.md): layout, building and testing
 - [Architecture](docs/ARCHITECTURE.md): how it's meant to behave, and why
+- [Remote access](docs/REMOTE.md): using TooLazy from a phone, its protocol and threat model
 - [Roadmap](docs/ROADMAP.md): what's done, and what's left
 - [Feature gaps](docs/FEATURE_GAPS.md): what isn't built, what isn't tested, and what was measured
 - [Portability gaps](docs/PORTABILITY_GAPS.md): what Windows and Linux need

@@ -33,6 +33,10 @@ type orders interface {
 	addApp()
 	openTooLazy()
 	forget()
+	remote(do string)
+	pairPhone()
+	removePhone(one phone)
+	stopEverything()
 	quitTooLazy()
 	quit()
 }
@@ -115,7 +119,11 @@ func menu(shown view, person orders) []entry {
 			entry{title: "Camera On", checked: now.Camera == "on", choose: func() { person.do("camera_on") }},
 			entry{title: "Camera Off", checked: now.Camera == "off", choose: func() { person.do("camera_off") }})
 	}
-	entries = append(entries, toggle("Show the Sloth", "widget", now.Settings.Widget), separator)
+	entries = append(entries, toggle("Show the Sloth", "widget", now.Settings.Widget))
+	if now.Remote != nil {
+		entries = append(entries, remoteMenu(*now.Remote, person))
+	}
+	entries = append(entries, separator)
 	if now.Paused {
 		entries = append(entries, entry{title: "Resume", choose: func() { person.do("resume") }})
 	} else {
@@ -123,6 +131,44 @@ func menu(shown view, person orders) []entry {
 	}
 	return append(entries, entry{title: "Stop", choose: func() { person.do("stop") }}, separator,
 		entry{title: "Stop and Quit TooLazy", choose: person.quitTooLazy}, leave)
+}
+
+// remoteMenu is about access from the person's phone. Turning it off is the first thing
+// in it, and takes one click.
+func remoteMenu(now remote, person orders) entry {
+	if !now.On {
+		item := entry{title: "Remote Access: Off", sub: []entry{{title: "Turn On…", choose: func() { person.remote("on") }}}}
+		if now.Problem != "" {
+			item.sub = append(item.sub, entry{title: now.Problem, disabled: true})
+		}
+		return withPhones(item, now, person)
+	}
+	item := entry{title: "Remote Access: On", checked: true, sub: []entry{{title: "Turn Off and Stop Phone Tasks", choose: func() { person.remote("off") }}}}
+	where := "Listening at " + now.Address
+	if now.Address == "" {
+		where = "Not reachable: " + now.Problem
+	}
+	item.sub = append(item.sub, entry{title: where, disabled: true},
+		// Without an address there's nothing to put in a code.
+		entry{title: "Pair a Phone…", disabled: now.Address == "", choose: person.pairPhone})
+	item = withPhones(item, now, person)
+	item.sub = append(item.sub, separator, entry{title: "Stop Everything and Turn Off", choose: person.stopEverything})
+	return item
+}
+
+func withPhones(item entry, now remote, person orders) entry {
+	item.sub = append(item.sub, separator)
+	if len(now.Phones) == 0 {
+		item.sub = append(item.sub, entry{title: "No phones are paired", disabled: true})
+	}
+	for _, one := range now.Phones {
+		title, seen := one.Name, "Last seen "+one.Seen.Local().Format("2 Jan 15:04")
+		if one.Connected {
+			title, seen = title+" (connected)", "Connected now"
+		}
+		item.sub = append(item.sub, entry{title: title, sub: []entry{{title: seen, disabled: true}, {title: "Remove…", choose: func() { person.removePhone(one) }}}})
+	}
+	return item
 }
 
 func heading(now state) string {
