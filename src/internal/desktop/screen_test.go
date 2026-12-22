@@ -39,3 +39,22 @@ func TestCoordinatesRoundTrip(t *testing.T) {
 		t.Errorf("image is %dx%d", got.Width, got.Height)
 	}
 }
+
+// TestCaptureKeepsTheObservation lets a phone look without making the model's next step stale.
+func TestCaptureKeepsTheObservation(t *testing.T) {
+	for _, blind := range []bool{true, false} {
+		fake := newFake()
+		fake.blind = blind
+		desktop := bench(t, fake, Options{})
+		seen := desktop.last.number
+		if err := desktop.Capture(); err != nil {
+			t.Fatal(err)
+		}
+		if (desktop.Glimpse() == nil) != blind {
+			t.Errorf("blind %v: wrong about having a picture", blind)
+		}
+		if desktop.last.number != seen || len(desktop.last.elements) == 0 {
+			t.Errorf("blind %v: the model's screen changed", blind)
+		}
+	}
+}

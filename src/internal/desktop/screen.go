@@ -45,6 +45,10 @@ func (d *Desktop) Glimpse() []byte {
 	return encodeFrame(d.host.Frame(size.X, size.Y))
 }
 
+// Capture starts capturing the screen for Glimpse, if it can. Unlike See, it leaves what
+// the model was last shown as it is, so steps based on that still hold.
+func (d *Desktop) Capture() error { return d.prepare() }
+
 // encodeFrame makes a JPEG of a frame, or nil if there is none.
 func encodeFrame(frame *image.RGBA) []byte {
 	if frame == nil {

@@ -639,6 +639,29 @@ func TestUnusedPhonesExpire(t *testing.T) {
 	}
 }
 
+// TestSeenIsKept saves that a phone is in use, also if it's back more often than that's
+// saved.
+func TestSeenIsKept(t *testing.T) {
+	server, _, vault := started(t)
+	me := paired(t, server)
+	seen := func(ago time.Duration) {
+		server.mu.Lock()
+		server.kept.Devices[0].Seen = time.Now().Add(-ago)
+		server.mu.Unlock()
+	}
+	seen(2 * time.Hour)
+	if err := server.save(); err != nil {
+		t.Fatal(err)
+	}
+	seen(time.Minute) // since then, without being saved
+	before := time.Now()
+	me.dial(t, server)
+	eventually(t, "saved", func() bool {
+		kept, err := load(vault)
+		return err == nil && !kept.Devices[0].Seen.Before(before)
+	})
+}
+
 // MARK: Approvals
 
 func TestApproval(t *testing.T) {

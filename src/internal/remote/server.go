@@ -76,8 +76,10 @@ type Server struct {
 	kept record
 	// broken is why the vault can't be used, or nil.
 	broken error
-	cert   tls.Certificate
-	id     string
+	// written is when each phone was last seen according to the vault, by its ID.
+	written map[string]time.Time
+	cert    tls.Certificate
+	id      string
 	// stop is closed to end listening. It's nil while remote access is off.
 	stop     chan struct{}
 	listener net.Listener
@@ -106,6 +108,7 @@ func New(vault Vault, owner Owner, port int) *Server {
 	name, _ := os.Hostname()
 	return &Server{vault: vault, owner: owner, door: newDoor(), places: places, port: port, name: clean(name, "Mac"),
 		open: map[net.Conn]bool{}, clients: map[string]*client{}, allowed: map[string]*allowance{},
+		written: map[string]time.Time{},
 		session: random(8), questions: map[string]*Question{}}
 }
 
@@ -183,7 +186,16 @@ func (s *Server) save() error {
 	s.mu.Lock()
 	kept := s.kept.copied()
 	s.mu.Unlock()
-	return kept.save(s.vault)
+	if err := kept.save(s.vault); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.written)
+	for _, one := range kept.Devices {
+		s.written[one.ID] = one.Seen
+	}
+	return nil
 }
 
 var errDeclined = errors.New("nobody allowed that at the Mac")

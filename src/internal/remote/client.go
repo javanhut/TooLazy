@@ -101,8 +101,9 @@ func (s *Server) attend(conn *tls.Conn, id string) {
 		s.mu.Unlock()
 		return
 	}
-	news := time.Since(known.Seen) > time.Hour
 	known.Seen = time.Now()
+	// Not compared with the last connection: one that's often back would never be saved.
+	news := known.Seen.Sub(s.written[id]) > time.Hour
 	me := &client{conn: conn, device: *known, out: make(chan reply, outMax), ending: make(chan struct{})}
 	before := s.clients[id]
 	if before != nil {

@@ -130,8 +130,8 @@ func (p *phones) Look() ([]byte, error) {
 		return nil, notice.Errorf("There's no picture yet. Try again in a moment.")
 	}
 	defer p.working.Unlock()
-	if result := desktop.CallTool(engine, "see", map[string]any{"image": true}); result.IsError {
-		return nil, notice.Errorf("%s", phrase.Clipped(phrase.FirstLine(result.Text), 300))
+	if err := engine.Capture(); err != nil {
+		return nil, notice.Errorf("%s", phrase.Clipped(phrase.FirstLine(err.Error()), 300))
 	}
 	if picture := engine.Glimpse(); picture != nil {
 		return picture, nil
@@ -162,9 +162,26 @@ func (p *phones) Listening(on bool) {
 
 // MARK: What phones get to know
 
-// show passes on what the menu bar shows. The session is locked meanwhile.
+// show passes on what the menu bar shows, without what's dictated. The session is locked
+// meanwhile.
 func (p *phones) show(status mac.Status) {
-	p.server.Show(remote.State{Activity: status.State, Task: status.Task, Paused: status.Paused, Queue: status.Queue})
+	p.server.Show(stateFor(status))
+}
+
+func stateFor(status mac.Status) remote.State {
+	state := remote.State{Activity: status.State, Task: undictated(status.Task), Paused: status.Paused}
+	for _, waiting := range status.Queue {
+		state.Queue = append(state.Queue, undictated(waiting))
+	}
+	return state
+}
+
+// undictated is a task without the text it types, if that's what it does.
+func undictated(task string) string {
+	if strings.HasPrefix(task, phrase.TypeOrder) {
+		return phrase.TypeOrder + "…”"
+	}
+	return task
 }
 
 // started passes on a task given at the Mac. Dictation stays private: it's what the

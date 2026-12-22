@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"toolazy/src/internal/control"
 	"toolazy/src/internal/desktop"
 	"toolazy/src/internal/mac"
+	"toolazy/src/internal/phrase"
 	"toolazy/src/internal/remote"
 	"toolazy/src/internal/session"
 )
@@ -387,5 +389,23 @@ func TestPhoneStops(t *testing.T) {
 	case <-ctx.Done():
 	case <-time.After(5 * time.Second):
 		t.Error("still running")
+	}
+}
+
+// TestDictationStaysPrivate shows phones that something is typed, but not what.
+func TestDictationStaysPrivate(t *testing.T) {
+	var shown mac.Status
+	s := session.New(func(status mac.Status) { shown = status })
+	secret := phrase.TypeOrder + "my secret " + strings.Repeat("and more ", 20) + "”"
+	s.Add(secret)
+	s.Next()
+	s.Add("open Notes")
+	s.Add(secret)
+	got := stateFor(shown)
+	if want := phrase.TypeOrder + "…”"; got.Task != want || !slices.Equal(got.Queue, []string{"open Notes", want}) {
+		t.Errorf("%+v", got)
+	}
+	if !strings.Contains(shown.Task, "secret") || !strings.Contains(shown.Queue[1], "secret") {
+		t.Error("the menu bar lost it too")
 	}
 }
