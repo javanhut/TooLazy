@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"toolazy/src/internal/desktop"
+	"toolazy/src/internal/gesture"
 	"toolazy/src/internal/ink"
 	"toolazy/src/internal/mac"
 	"toolazy/src/internal/notice"
@@ -28,24 +29,26 @@ type handSwitch struct {
 	// work is control by hand itself, until the context ends. Nil for the real one.
 	work func(ctx context.Context, clear chan struct{}) error
 
-	mu      sync.Mutex
-	stop    context.CancelFunc
-	clear   chan struct{}
-	pointed mac.Point
-	when    time.Time
+	mu     sync.Mutex
+	stop   context.CancelFunc
+	clear  chan struct{}
+	pick   chan gesture.Tool
+	places gesture.Places
 }
-
-// pointedFor is how long after pointing it still counts: saying what to do, and
-// understanding it, takes a while.
-const pointedFor = 4 * time.Second
 
 // attach has the engine know what the person points at, and clear their drawing
 // along with its own.
 func (s *handSwitch) attach(engine *desktop.Desktop) {
-	engine.Pointed = func() (mac.Point, bool) {
+	engine.Pointed = func() (all []desktop.Indicated) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.pointed, s.stop != nil && time.Since(s.when) < pointedFor
+		if s.stop == nil {
+			return nil
+		}
+		for _, place := range s.places.Recent(time.Now()) {
+			all = append(all, desktop.Indicated(place))
+		}
+		return all
 	}
 	engine.Cleared = func() {
 		s.mu.Lock()
@@ -73,7 +76,47 @@ func (s *handSwitch) asked(task string) bool {
 		go s.say("The camera is off.")
 		return true
 	}
+	if tool, ok := toolNamed(task); ok {
+		return s.use(tool)
+	}
 	return false
+}
+
+// toolNamed is the tool someone asks for by name, and by nothing else: "the pen", or
+// "switch to the eraser, please".
+func toolNamed(task string) (gesture.Tool, bool) {
+	name := strings.TrimSuffix(strings.Join(phrase.Words(task), " "), " please")
+	for _, order := range []string{"use ", "switch to ", "give me ", "the "} {
+		name = strings.TrimPrefix(name, order)
+	}
+	switch strings.TrimSuffix(name, " tool") {
+	case "pen":
+		return gesture.Pen, true
+	case "eraser", "rubber":
+		return gesture.Eraser, true
+	case "selector", "pointer":
+		return gesture.Pointer, true
+	}
+	return gesture.Pointer, false
+}
+
+// use has the hand go on with a tool, and reports whether the camera is on for that.
+// The icons on the screen show it, so there's nothing to say.
+func (s *handSwitch) use(tool gesture.Tool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stop == nil {
+		return false
+	}
+	select {
+	case <-s.pick: // only the latest counts
+	default:
+	}
+	select {
+	case s.pick <- tool:
+	default: // it's still starting
+	}
+	return true
 }
 
 // on starts it, and reports whether it was off.
@@ -84,7 +127,7 @@ func (s *handSwitch) on() bool {
 		return false
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	s.stop, s.clear, s.when = stop, make(chan struct{}, 1), time.Time{}
+	s.stop, s.clear, s.pick, s.places = stop, make(chan struct{}, 1), make(chan gesture.Tool, 1), gesture.Places{}
 	s.tell(true)
 	clear, work := s.clear, s.work
 	if work == nil {
@@ -161,8 +204,11 @@ func (s *handSwitch) run(ctx context.Context, clear chan struct{}) error {
 		return errors.New("that display isn't connected")
 	}
 	display := displays[number-1]
+	s.mu.Lock()
+	pick := s.pick
+	s.mu.Unlock()
 	h := hands{
-		area: display.Bounds, scale: display.Scale, clear: clear, target: target, say: s.say,
+		area: display.Bounds, scale: display.Scale, clear: clear, pick: pick, target: target, say: s.say,
 		pointer: func(ink.Rect) (func(ink.Point, bool) error, func(), error) { return point, func() {}, nil },
 		// TooLazy and the person don't share the pointer. And a question from TooLazy
 		// needs a real click or key, not something that looked like a pinch.
@@ -173,7 +219,7 @@ func (s *handSwitch) run(ctx context.Context, clear chan struct{}) error {
 		aimed: func(at ink.Point) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			s.pointed, s.when = at, time.Now()
+			s.places.Add(at, time.Now())
 		},
 	}
 	h.control.Margin = handMargin

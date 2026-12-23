@@ -22,7 +22,7 @@ import (
 	"toolazy/src/internal/surface"
 )
 
-const handHelp = "Camera on. Point to aim, and touch thumb and finger to click. Sweep an open hand right for the pen and then the eraser, left to go back, down to undo."
+const handHelp = "Camera on. Point to aim, and touch thumb and finger to click. Hold up two fingers for the pen, three for the eraser, and the same again to go back. Sweep an open hand down to undo."
 
 // errNoCamera is when the person or the system doesn't allow the camera.
 var errNoCamera = errors.New("TooLazy may not use the camera. Allow it in System Settings, Privacy & Security, Camera, then turn it on again")
@@ -81,6 +81,8 @@ type hands struct {
 	say   func(string)
 	// clear takes a request to wipe what was drawn by hand.
 	clear chan struct{}
+	// pick takes the tool to go on with.
+	pick chan gesture.Tool
 	// locate finds the hand in a picture. Nil for the real tracker.
 	locate func(*image.RGBA) (gesture.Hand, bool)
 }
@@ -162,6 +164,9 @@ func (h *hands) run(ctx context.Context) error {
 			return nil
 		case <-h.clear:
 			scene.Clear()
+		case picked := <-h.pick:
+			h.control.Tool = picked
+			h.control.Reset()
 		case <-quiet.C:
 			if time.Since(latest) < stale {
 				continue
@@ -204,7 +209,7 @@ func (h *hands) run(ctx context.Context) error {
 			scene.Undo()
 		}
 		if action.Visible {
-			if h.aimed != nil {
+			if h.aimed != nil && action.Aiming {
 				h.aimed(at)
 			}
 			switch {
@@ -226,7 +231,7 @@ func (h *hands) run(ctx context.Context) error {
 				}
 			}
 		}
-		if err := view.show(at, action.Visible, outline, paletteNow(tool, action.Open, time.Since(picked))); err != nil {
+		if err := view.show(at, action.Visible, outline, paletteNow(tool, action, time.Since(picked))); err != nil {
 			return err
 		}
 	}

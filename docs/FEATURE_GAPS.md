@@ -32,7 +32,8 @@ Linux, web page dialogs and table rows.
 | Audible speech | Phonon produces 24 kHz mono PCM. Playback uses the shared audio engine. | Listen to it. |
 | The sloth | Drawn offscreen in all its moods, and checked by eye. Its logic is simulated. | Pressing, dragging, typing, VoiceOver, full-screen apps, moving aside, and that captures leave it out. |
 | The menu bar app | Its real menu changed the thinking, turn limit, local-only, model and pause of the real settings code, with models from a real Ollama. A real `toolazy mcp` took changes over its socket. That the AI can't use it is simulated. | With the installed app: switching the microphone, speaking and the sloth, allowed apps with Screen Recording on, a second display, and its questions for a server, model or app. |
-| Control by hand | The hand model matches MediaPipe on four photos. The gestures, the camera connection and refusal are simulated. The Linux host is only type-checked. | A real camera: the permission question, how pinching feels, and whether the pointer keeps up. V4L2, X11 and Wayland on a real Linux desktop. |
+| Control by hand | The hand model matches MediaPipe on four photos. The gestures, finger signs, resting places, loops, the camera connection and refusal are simulated. The Linux host is only type-checked. | A real camera: the permission question, how pinching feels, whether the pointer keeps up, whether two and three fingers are told apart, and whether resting and loops are recognized with a real, trembling hand. V4L2, X11 and Wayland on a real Linux desktop. |
+| Routines | Simulated: doing them again, moved controls, a different app, window, dialog or focus, approvals, takeover, and a model finishing one. | A few in real apps, where labels may change more often than expected, and web pages load slowly. |
 | CAPTCHA handoff | Simulated: found, shown, never touched, and carried on after. | reCAPTCHA, hCaptcha and Turnstile in real browsers. |
 | The paw | Simulated: it shows after each move, rings only after a real mouse-down, and not for refused clicks. | Whether it keeps up, and never catches a click. |
 | Drawings and notes | Simulated from each model format to the screen: place, following a moved button, and cleanup. | Scaled and second displays, scrolling apps. |
@@ -59,6 +60,7 @@ screen, real apps, or a microphone, and none of it compares with Skydive.
 | Pointer move to mouse-up | 48 ms | 3 x 30 runs, simulated Mac. All but a little is deliberate pauses for apps. |
 | One `act` with a click: checks, click, settle, describe | 200 ms | Same |
 | Quick command | 153 ms (scroll, switch app), 200 ms (click) | Same; no model involved |
+| Routine of 3 steps (click, type, shortcut), by name | 539 ms | `BenchmarkRoutine`, 20 runs, simulated Mac; no model involved |
 | Picture of 1512x982 for the model | 40 to 42 ms | Same; synthetic picture |
 | Interruption to dropping the model's reply | 12 to 13 ms | 5 runs with a mock server. Before that comes 0.55 to 1.6 s of silence, to be sure you're done. |
 | Cancelling a running MCP call to the next call's result | 252 to 265 ms | 5 runs, simulated Mac |

@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -123,9 +124,27 @@ func (d *Desktop) named(name string) (id int, ok bool) {
 	return id, ok
 }
 
-// Quick carries out a plain command without a model. done is false if it isn't
-// one, and nothing has happened.
+// Quick carries out a plain command or a routine without a model. done is false if
+// it's neither, and nothing has happened, or if the model has to finish a routine:
+// then Situation says how far it got.
 func (d *Desktop) Quick(text string) (report string, done bool, err error) {
+	d.leftover = ""
+	report, done, err = d.routine(text)
+	var cut cutShort
+	if errors.As(err, &cut) {
+		notice.Logf("%v", cut)
+		d.leftover = cut.forModel()
+		return "", false, nil
+	}
+	if done {
+		return report, true, err
+	}
+	d.trail.over = true
+	return d.quick(text)
+}
+
+// quick is Quick for a plain command.
+func (d *Desktop) quick(text string) (report string, done bool, err error) {
 	switch strings.Join(phrase.Words(text), " ") {
 	case "read the screen", "read my screen", "read screen", "read this field":
 		seen, err := d.See(false, 0)
@@ -174,6 +193,12 @@ func (d *Desktop) Quick(text string) (report string, done bool, err error) {
 			d.Cleared()
 		}
 		return result.Text, true, err
+	}
+	if clickThis[strings.TrimSuffix(strings.Join(phrase.Words(text), " "), " please")] {
+		if report, done, err := d.clickPointed(); done {
+			return report, true, err
+		}
+		return "", false, nil
 	}
 	if len(phrase.Words(text)) > 12 && !strings.HasPrefix(text, phrase.TypeOrder) {
 		return "", false, nil

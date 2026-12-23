@@ -40,12 +40,18 @@ const (
 type palette struct {
 	tool    gesture.Tool
 	visible bool
+	// choosing is the tool that a sign is picking, and quarters how far that is, from
+	// 0 to 4.
+	choosing gesture.Tool
+	quarters int
 }
 
-// paletteNow has the palette up while the hand is open to sweep, for a moment after a
+// paletteNow has the palette up while the hand is open to sweep or makes a sign, for a moment after a
 // change, and for as long as the hand has a tool that draws or erases.
-func paletteNow(tool gesture.Tool, open bool, sinceChange time.Duration) palette {
-	return palette{tool, open || tool != gesture.Pointer || sinceChange < paletteFor}
+func paletteNow(tool gesture.Tool, action gesture.Action, sinceChange time.Duration) palette {
+	signing := action.Progress > 0
+	return palette{tool, action.Open || signing || tool != gesture.Pointer || sinceChange < paletteFor,
+		action.Choosing, int(action.Progress * 4)}
 }
 
 func paletteArea(screen ink.Rect) ink.Rect {
@@ -70,6 +76,9 @@ func (p palette) draw(on *ink.Canvas, screen ink.Rect) {
 		if one.tool == p.tool {
 			line(40, one.color, at)
 			icon, name = "#1C1C1E", "#FFFFFF"
+		} else if one.tool == p.choosing && p.quarters > 0 { // it fills up while the sign is held
+			line(10*float64(p.quarters), "#55555A", at)
+			icon, name = "#FFFFFF", "#FFFFFF"
 		}
 		for _, stroke := range one.icon {
 			points := make([]ink.Point, len(stroke))

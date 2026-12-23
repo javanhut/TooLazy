@@ -25,11 +25,13 @@ keep private content out of reports.
 5. On the screen: the sloth with its microphone and controls, the paw beside the
    pointer, marks that follow or go with their subject, movable notes, the menu bar item.
 6. Quick commands without a model.
-7. MCP: calls can be cancelled, which also closes a question on the screen.
-8. Permissions: asked for when they're first needed, one at a time, with an
+7. Routines: a finished task can be saved by name and done again without a model, with the
+   same checks. A model takes over if the screen differs.
+8. MCP: calls can be cancelled, which also closes a question on the screen.
+9. Permissions: asked for when they're first needed, one at a time, with an
    explanation of which app gets them. The installed app opens System Settings and
    shows its icon to drag into the list.
-9. Tests: simulated Mac, every model format and MCP from request to click, opt-in runs
+10. Tests: simulated Mac, every model format and MCP from request to click, opt-in runs
    with local models, opt-in live suite, per-task metrics.
 
 ## Next

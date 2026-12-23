@@ -196,3 +196,85 @@ func TestPointAtCamera(t *testing.T) {
 		t.Error("not seen as pointing")
 	}
 }
+
+// raised is a hand with the index finger and the next few held up.
+func raised(fingers int) Hand {
+	h := hand(true, false)
+	for _, tip := range []Joint{12, 16, 20}[:fingers-1] {
+		h.Joints[tip].Y, h.Shape[tip].Y = 20, 20
+	}
+	return h
+}
+
+func TestSignsPickTools(t *testing.T) {
+	var f film
+	for _, step := range []struct {
+		fingers int
+		want    Tool
+	}{{2, Pen}, {3, Eraser}, {2, Pen}, {2, Pointer}, {3, Eraser}, {3, Pointer}} {
+		before := f.Tool
+		if f.show(raised(step.fingers), 5); f.Tool != before {
+			t.Error("picked at once, without holding the sign")
+		}
+		got := f.show(raised(step.fingers), 60) // held for long, it still counts once
+		if f.Tool != step.want {
+			t.Errorf("%d fingers got tool %d, want %d", step.fingers, f.Tool, step.want)
+		}
+		if got[0].Choosing != step.want || got[0].Progress <= 0 || got[59].Progress != 0 || clicks(got) != 0 || got[59].Visible {
+			t.Errorf("%d fingers: %+v, then %+v", step.fingers, got[0], got[59])
+		}
+		f.show(hand(true, false), 15)
+	}
+}
+
+func TestSignSurvivesMissedPictures(t *testing.T) {
+	var f film
+	for range 6 {
+		f.show(raised(2), 4)
+		f.hide(1)
+	}
+	if f.Tool != Pen {
+		t.Error("missed pictures kept it from counting")
+	}
+	for range 6 { // flickers, but it's the same sign all along
+		f.show(raised(2), 8)
+		f.show(hand(true, false), 2)
+		f.hide(3)
+	}
+	if f.Tool != Pen {
+		t.Error("counted one sign twice")
+	}
+}
+
+func TestOpeningAndClosingIsNoSign(t *testing.T) {
+	var f film
+	for range 5 {
+		f.show(hand(true, false), 10)
+		f.show(raised(2), 3)
+		f.show(raised(3), 3)
+		f.show(hand(true, true), 10)
+		f.show(raised(3), 3)
+		f.show(raised(2), 3)
+	}
+	odd := hand(true, false) // index and little finger
+	odd.Joints[20].Y, odd.Shape[20].Y = 20, 20
+	f.show(odd, 60)
+	if f.Tool != Pointer {
+		t.Errorf("got tool %d", f.Tool)
+	}
+}
+
+// TestSignThenDraw needs an aim before the next pinch does anything.
+func TestSignThenDraw(t *testing.T) {
+	var f film
+	f.show(raised(2), 15)
+	for _, action := range f.show(pinching(), 10) {
+		if action.Ink {
+			t.Fatal("drew without aiming")
+		}
+	}
+	f.show(hand(true, false), 10)
+	if got := f.show(pinching(), 10); !got[9].Ink {
+		t.Error("the pen doesn't draw")
+	}
+}

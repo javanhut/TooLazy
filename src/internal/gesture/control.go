@@ -25,6 +25,11 @@ type Action struct {
 	Continue bool // from the last aim, instead of starting there
 	Undo     bool // take back the last stroke, of either
 	Open     bool // the palm is open, so a sweep may come
+	Aiming   bool // the finger is really there now, not only a moment ago
+	// Choosing is the tool that a sign is about to pick, and Progress how close that
+	// is, from 0 to 1. Without a sign, that's 0.
+	Choosing Tool
+	Progress float64
 }
 
 // Controller turns what a hand does into actions:
@@ -35,6 +40,8 @@ type Action struct {
 //     That only counts right after aiming, so other hands and habits do nothing.
 //   - An open palm stops everything at once. Swept to the right it picks the next
 //     tool, to the left the one before, and down it takes back the last stroke.
+//   - Two fingers held up pick the pen, and three the eraser, from any tool. The
+//     same sign again goes back to the pointer.
 type Controller struct {
 	Tool       Tool
 	Unmirrored bool // the camera doesn't face the person
@@ -54,6 +61,13 @@ type Controller struct {
 
 	opened, swiped time.Time
 	palm           Point
+
+	// sign is how many fingers are held up, if that's for a tool, since signed, and
+	// seen until signSeen. obeyed is whether it has picked one, so that it has to go
+	// before it counts again.
+	sign             int
+	signed, signSeen time.Time
+	obeyed           bool
 }
 
 type aimed struct {
@@ -79,11 +93,17 @@ const (
 	sweep, aside = 0.23, 0.14
 	sweepWithin  = 500 * time.Millisecond
 	sweepAgain   = 800 * time.Millisecond
+	// A sign has to be held, as a hand that opens or closes looks like one for a
+	// moment. It isn't over because a picture or two missed it.
+	signFor, signGap = 350 * time.Millisecond, 120 * time.Millisecond
+	// signAgain is how long it has to be gone before it counts again.
+	signAgain = 300 * time.Millisecond
 )
 
 // Reset forgets the hand, but not which tool it had.
 func (c *Controller) Reset() {
-	*c = Controller{Tool: c.Tool, Unmirrored: c.Unmirrored, Margin: c.Margin, swiped: c.swiped}
+	*c = Controller{Tool: c.Tool, Unmirrored: c.Unmirrored, Margin: c.Margin, swiped: c.swiped,
+		sign: c.sign, signed: c.signed, signSeen: c.signSeen, obeyed: c.obeyed}
 }
 
 func clamp(v float64) float64 { return max(0, min(1, v)) }
@@ -121,9 +141,10 @@ func (c *Controller) Update(hand Hand, width, height int, now time.Time) Action 
 		}
 		return Point{x, place[joint].Y / float64(height)}
 	}
-	index, others := extended(IndexTip), 0
-	for _, tip := range []Joint{12, 16, 20} {
+	index, others, inOrder := extended(IndexTip), 0, true
+	for before, tip := range []Joint{12, 16, 20} {
 		if extended(tip) {
+			inOrder = inOrder && others == before // no finger is left out between them
 			others++
 		}
 	}
@@ -141,6 +162,9 @@ func (c *Controller) Update(hand Hand, width, height int, now time.Time) Action 
 		last := c.last
 		c.Reset()
 		c.last = last
+	}
+	if index && inOrder && others > 0 && others < 3 {
+		return c.hold(others+1, now)
 	}
 	if !index || others > 0 {
 		if c.aimed.IsZero() || now.Sub(c.aimed) > armedFor {
@@ -163,7 +187,32 @@ func (c *Controller) Update(hand Hand, width, height int, now time.Time) Action 
 	for len(c.trail) > 1 && now.Sub(c.trail[1].at) >= beforePinch {
 		c.trail = c.trail[1:]
 	}
-	return Action{Aim: c.aim, Visible: true}
+	return Action{Aim: c.aim, Visible: true, Aiming: true}
+}
+
+// hold is a sign for a tool: this many fingers held up.
+func (c *Controller) hold(fingers int, now time.Time) (action Action) {
+	c.aiming, c.aimed, c.trail = time.Time{}, time.Time{}, nil // the next pinch needs an aim
+	gone := now.Sub(c.signSeen)
+	if fingers != c.sign || gone > signAgain || !c.obeyed && gone > signGap {
+		c.sign, c.signed, c.obeyed = fingers, now, false
+	}
+	c.signSeen = now
+	if c.obeyed {
+		return action
+	}
+	action.Choosing = Pen
+	if fingers == 3 {
+		action.Choosing = Eraser
+	}
+	if c.Tool == action.Choosing {
+		action.Choosing = Pointer
+	}
+	action.Progress = min(1, float64(now.Sub(c.signed))/float64(signFor))
+	if action.Progress == 1 {
+		c.Tool, c.obeyed = action.Choosing, true
+	}
+	return action
 }
 
 // open is an open palm: hands off, or a sweep.
@@ -199,7 +248,7 @@ func (c *Controller) pinch(finger Point, now time.Time) Action {
 		c.anchor = c.trail[0].aim
 		c.aim = c.anchor
 	}
-	action := Action{Aim: c.aim, Visible: true}
+	action := Action{Aim: c.aim, Visible: true, Aiming: true}
 	if now.Sub(c.closed) < steady {
 		return action
 	}

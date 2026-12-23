@@ -697,7 +697,7 @@ func runTasks(parsed command) error {
 		mac.ShowWidget(true, true)
 	}
 	engine := desktop.New(parsed.options, &awayHost{&desktop.MacHost{}, away}, control)
-	engine.Tell = say
+	engine.Tell, engine.Routines = say, kept
 	byHand.attach(engine)
 	defer byHand.off()
 	if parsed.camera {

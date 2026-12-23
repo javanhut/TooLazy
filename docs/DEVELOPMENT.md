@@ -8,7 +8,7 @@ is under `src/`, and the native host, in Rust, in `host/`. There is no Objective
 | Package | What it does |
 |---|---|
 | `src/cmd/toolazy` | The command: options, `doctor`, `mcp`, `run`, and typed chat commands. It puts the packages below together. |
-| `src/internal/desktop` | The computer-use engine: reading the screen, approval rules (`risk.go`), input, marks, checks, quick commands, and running tools (`tools.go`). It reaches the Mac through the `host` interface in `host.go`. |
+| `src/internal/desktop` | The computer-use engine: reading the screen, approval rules (`risk.go`), input, marks, checks, quick commands, routines (`routine.go`), and running tools (`tools.go`). It reaches the Mac through the `host` interface in `host.go`. |
 | `src/internal/agent` | Works on tasks with a model, runs the task queue and writes metrics. |
 | `src/internal/provider` | Conversations with model servers: OpenAI's format and Anthropic's, and where a model runs. |
 | `src/internal/session` | How the person steers: tasks, notes, pause and stop. |

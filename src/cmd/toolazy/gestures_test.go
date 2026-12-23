@@ -64,7 +64,7 @@ func fakeWindow() {
 	}
 }
 
-// posed is a hand for a letter: p points, x pinches, o is open, anything else is
+// posed is a hand for a letter: p points, x pinches, o is open, 2 holds up two fingers, anything else is
 // no hand.
 func posed(picture *image.RGBA) (gesture.Hand, bool) {
 	var spots [21]gesture.Spot
@@ -76,6 +76,8 @@ func posed(picture *image.RGBA) (gesture.Hand, bool) {
 	case 'p':
 	case 'x':
 		spots[4] = spots[8]
+	case '2':
+		spots[12].Y = 20
 	case 'o':
 		spots[12].Y, spots[16].Y, spots[20].Y = 20, 20, 20
 	default:
@@ -128,6 +130,20 @@ func TestHandsClick(t *testing.T) {
 	}
 	if len(aimed) < 12 || said != handHelp {
 		t.Errorf("aimed %d times, said %q", len(aimed), said)
+	}
+}
+
+// TestHandsSignForPen picks the pen with a sign or by name, and then a pinch draws
+// instead of clicking.
+func TestHandsSignForPen(t *testing.T) {
+	aimAndPinch := strings.Repeat("p", 12) + strings.Repeat("x", 12)
+	if clicked, aimed, _, _ := perform(t, strings.Repeat("2", 20)+aimAndPinch, nil); len(clicked) != 0 || len(aimed) < 12 {
+		t.Errorf("after a sign: clicked %v and aimed %d times", clicked, len(aimed))
+	}
+	byName := make(chan gesture.Tool, 1)
+	byName <- gesture.Pen
+	if clicked, aimed, _, _ := perform(t, aimAndPinch, func(h *hands) { h.pick = byName }); len(clicked) != 0 || len(aimed) < 12 {
+		t.Errorf("by name: clicked %v and aimed %d times", clicked, len(aimed))
 	}
 }
 

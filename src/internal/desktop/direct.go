@@ -17,6 +17,10 @@ var nextAction = regexp.MustCompile(`(?i),? +(?:and then|then|and) +(open|switch
 // Direct never falls through to a chat provider. Each action sees the
 // current desktop again and uses the normal approval and takeover checks.
 func (d *Desktop) Direct(text string) (string, bool, error) {
+	if report, done, err := d.routine(text); done {
+		return report, true, err
+	}
+	d.trail.over = true
 	var reports []string
 	for {
 		text = requestPrefix.ReplaceAllString(strings.TrimSpace(text), "")
@@ -81,7 +85,7 @@ func (d *Desktop) directStep(command string) (string, bool, error) {
 			return d.quickAction(MoveStep{Target: Target{HasID: true, ID: id}})
 		}
 	} else {
-		report, done, err := d.Quick(command)
+		report, done, err := d.quick(command)
 		if done || err != nil {
 			return report, done, err
 		}

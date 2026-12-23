@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"toolazy/src/internal/control"
+	"toolazy/src/internal/gesture"
 	"toolazy/src/internal/session"
 	"toolazy/src/internal/tool"
 )
@@ -105,5 +106,32 @@ func TestCameraFromMenuBar(t *testing.T) {
 	<-ended
 	if len(started) != 0 || !reflect.DeepEqual(shown, []bool{true, false}) {
 		t.Errorf("started %d more times, and the menu was told %v", len(started), shown)
+	}
+}
+
+// TestToolsByName switches tools at once while the camera is on, and leaves the words
+// to the model while it's off.
+func TestToolsByName(t *testing.T) {
+	control := session.New(nil)
+	hand := &handSwitch{control: control, pick: make(chan gesture.Tool, 1)}
+	control.Local = hand.asked
+	control.Add("eraser")
+	if len(control.Waiting()) != 1 {
+		t.Error("took it though the camera is off")
+	}
+	control.Clear()
+	hand.stop = func() {}
+	for said, want := range map[string]gesture.Tool{"Pen.": gesture.Pen, "use the pen": gesture.Pen, "Switch to the eraser, please": gesture.Eraser, "the pointer tool": gesture.Pointer} {
+		control.Add("pen") // only the latest counts
+		control.Add(said)
+		if len(control.Waiting()) != 0 || len(hand.pick) != 1 || <-hand.pick != want {
+			t.Errorf("%q didn't pick tool %d", said, want)
+		}
+	}
+	for _, task := range []string{"buy a pen", "use the pen to sign this", "the pen is broken"} {
+		control.Add(task)
+	}
+	if len(control.Waiting()) != 3 || len(hand.pick) != 0 {
+		t.Errorf("took a task for a tool: %v", control.Waiting())
 	}
 }

@@ -179,6 +179,19 @@ Say “read my screen” outside dictation to display the front app and up to 50
 
 Plain commands run at once, without a model, spoken or typed: "open Safari", "switch to Notes", "scroll down", "click Save", "press escape", "new tab", "go back", "undo", "clear the drawings". They go through the same checks and approvals.
 
+### Routines
+
+Once a task is done, say or type “remember that as morning setup”. From then on, “morning setup” or “run my morning setup” does the same steps again **without a model**, so there's no waiting for one. “List my routines” and “forget the routine morning setup” do what they say.
+
+- **It goes by names, not positions.** A routine keeps “the button New in Notes”, so it still works when that has moved. Each step waits up to five seconds until the app, window, dialog, focus and control are as they were.
+- **If something is different, the model takes over.** It's told what's done, what's left and why it stopped. Say “remember that as morning setup” again afterwards to keep the corrected steps. With `--direct` there's no model, so it stops and says why.
+- **It's no way around the checks.** Risky steps still ask, every time. If you decline, take over, pause or stop, the routine ends and no model carries on.
+- **It does exactly what was done**, detours and typed text included. When you save one, TooLazy lists the steps.
+
+A task can't be saved if it used a position or something without a unique name, dragged, typed in a password field, or needed you to do a part. TooLazy says which.
+
+Routines are in `~/Library/Application Support/TooLazy/routines.json`, as plain text that only your account can read. That includes what they type. If a model has to finish one, it gets the steps, so with a cloud model they leave your Mac. A paired phone can run routines, in Strict mode, but not change them. They work with `toolazy run` and the app, not over MCP.
+
 ### The sloth
 
 It shows what TooLazy is up to: asleep, listening, thinking, working, speaking, asking you something or paused. It starts at the top of the screen, in the middle, with answers below it. Drag it anywhere, or right-click to hide it; the menu bar item brings it back. It moves aside when the AI needs the spot it's on, and an answer moves to the bottom. An orange pointer with a paw marks the focused area during screen reads, follows the caret in supported text fields and shows a ring on clicks. It fades after three seconds. Reading and typing leave your mouse in place.
@@ -187,7 +200,7 @@ Say “make your text bigger”, or ask for another font or color, to change its
 
 ### Control by hand
 
-Say “turn on the camera”, choose **Camera On** in the menu bar, or start with `toolazy run --camera`. Point with your index finger to move the pointer, and touch thumb and finger to click. Sweep an open hand to the right for the pen and then the eraser, and to the left to go back; icons show which one you have. Point at something and say “click this”. The camera stays off until you ask, pictures never leave your computer, and the model can turn it off but not on. `toolazy gestures` does the same without a model, also on Linux. [More about it](docs/GESTURES.md).
+Say “turn on the camera”, choose **Camera On** in the menu bar, or start with `toolazy run --camera`. Point with your index finger to move the pointer, and touch thumb and finger to click. Hold up two fingers for the pen, three for the eraser, and the same again to go back, or just say “pen”; icons show which one you have. Point at something and say “click this”, point at two things and say “put this there”, or draw a loop around something and say “summarize this”. The camera stays off until you ask, pictures never leave your computer, and the model can turn it off but not on. `toolazy gestures` does the same without a model, also on Linux. [More about it](docs/GESTURES.md).
 
 ### CAPTCHAs
 
