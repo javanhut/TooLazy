@@ -6,7 +6,7 @@ use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread};
-use objc2_app_kit::NSRunningApplication;
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_core_foundation::{CFRetained, CFString, CGRect};
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{
@@ -38,11 +38,10 @@ struct Capture {
     changed: f64,
     /// What the current stream shows: the display, and the size of the picture.
     shows: (u32, i32, i32),
-    /// The menu bar apps it leaves out, or None if it only shows chosen apps.
-    without: Option<Vec<i32>>,
+    policy: Policy,
 }
 static CAPTURE: Mutex<Passed<Capture>> =
-    Mutex::new(Passed(Capture { stream: None, frame: None, changed: 0., shows: (0, 0, 0), without: None }));
+    Mutex::new(Passed(Capture { stream: None, frame: None, changed: 0., shows: (0, 0, 0), policy: Policy::Restricted }));
 
 impl Capture {
     fn is(&self, stream: &SCStream) -> bool {
@@ -157,18 +156,38 @@ fn ours(pid: i32) -> bool {
     read == size && unsafe { info.assume_init() }.pbi_ppid == own
 }
 
-/// Whether a menu bar app is running that a capture without these doesn't leave out,
-/// because it started later. Its pairing code could then be in the picture.
-fn exposed(without: &Option<Vec<i32>>) -> bool {
-    let Some(without) = without else { return false };
-    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(MENU_BAR));
-    running.iter().any(|app| !without.contains(&app.processIdentifier()))
+#[derive(Clone, PartialEq)]
+enum Policy {
+    // Only apps selected by the user.
+    Restricted,
+    // Exclude these menu bar processes and reject frames if a new one launches.
+    Exclude(Vec<i32>),
+    // The menu bar has no shareable windows. Only include verified apps.
+    Include(Vec<i32>),
 }
 
-/// Shows a display, limited to the apps with these pids. None is everything but us
-/// and our window hosts. The menu bar app is never shown: it may have a pairing code open.
-/// Also returns what goes in [`Capture::without`].
-unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<(Retained<SCContentFilter>, Option<Vec<i32>>), String> {
+fn can_exclude(running: &[i32], listed: &[i32]) -> bool {
+    running.iter().all(|pid| listed.contains(pid))
+}
+
+impl Policy {
+    fn exposed(&self) -> bool {
+        let Self::Exclude(without) = self else { return false };
+        let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(MENU_BAR));
+        running.iter().any(|app| !without.contains(&app.processIdentifier()))
+    }
+
+    fn reusable(&self) -> bool {
+        // Rebuild a positive filter when a newly launched app comes forward.
+        if let Self::Include(known) = self {
+            let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+            return front.is_none_or(|app| known.contains(&app.processIdentifier()));
+        }
+        !self.exposed()
+    }
+}
+
+unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<(Retained<SCContentFilter>, Policy), String> {
     let (send, wait) = mpsc::channel();
     let done = RcBlock::new(move |content: *mut SCShareableContent, problem: *mut NSError| {
         let _ = send.send(Passed((Retained::retain(content), Retained::retain(problem))));
@@ -181,24 +200,45 @@ unsafe fn filter(display: u32, pids: Option<&[i32]>) -> Result<(Retained<SCConte
     let shown = content.displays().iter().find(|candidate| candidate.displayID() == display);
     let shown = shown.ok_or("that display isn't available for capture")?;
 
-    let menu_bar = |app: &SCRunningApplication| unsafe { app.bundleIdentifier() }.to_string() == MENU_BAR;
-    let wanted = |app: &SCRunningApplication| match pids {
-        None => ours(app.processID()) || menu_bar(app),
-        Some(pids) => pids.contains(&app.processID()) && !menu_bar(app),
+    // A status-only app may be running without a single shareable window.
+    // ScreenCaptureKit then omits it from applications(), so it cannot be
+    // explicitly excluded. In that case include only known safe applications.
+    // A pairing window opened later stays outside this list.
+    let running: Vec<i32> = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(MENU_BAR))
+        .iter().map(|app| app.processIdentifier()).collect();
+    let menu_bar = |app: &SCRunningApplication| running.contains(&app.processID()) || app.bundleIdentifier().to_string() == MENU_BAR;
+    let apps = content.applications();
+    let listed: Vec<i32> = apps.iter().filter(|app| menu_bar(app)).map(|app| app.processID()).collect();
+    let exclude = pids.is_none() && can_exclude(&running, &listed);
+    let chosen: Vec<_> = apps.iter().filter(|app| {
+        let pid = app.processID();
+        if let Some(pids) = pids {
+            return pids.contains(&pid) && !menu_bar(app);
+        }
+        (ours(pid) || menu_bar(app)) == exclude
+    }).collect();
+    if !exclude && chosen.is_empty() {
+        return Err("No eligible applications to capture".into());
+    }
+    let policy = if exclude {
+        Policy::Exclude(listed)
+    } else if pids.is_some() {
+        Policy::Restricted
+    } else {
+        Policy::Include(chosen.iter().map(|app| app.processID()).collect())
     };
-    let chosen: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|app| wanted(app)).collect();
-    let without = pids.is_none().then(|| chosen.iter().filter(|app| menu_bar(app)).map(|app| app.processID()).collect());
     let (chosen, none) = (NSArray::from_retained_slice(&chosen), NSArray::new());
     let filter = SCContentFilter::alloc();
-    let filter = match pids {
-        None => SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(filter, &shown, &chosen, &none),
-        Some(_) => SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(filter, &shown, &chosen, &none),
+    let filter = if exclude {
+        SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(filter, &shown, &chosen, &none)
+    } else {
+        SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(filter, &shown, &chosen, &none)
     };
-    Ok((filter, without))
+    Ok((filter, policy))
 }
 
 unsafe fn start(display: u32, pids: Option<&[i32]>, width: i32, height: i32) -> Result<(), String> {
-    let (filter, without) = filter(display, pids)?;
+    let (filter, policy) = filter(display, pids)?;
     let how = SCStreamConfiguration::new();
     how.setWidth(width as usize);
     how.setHeight(height as usize);
@@ -224,7 +264,7 @@ unsafe fn start(display: u32, pids: Option<&[i32]>, width: i32, height: i32) -> 
         let mut capture = CAPTURE.lock().unwrap();
         capture.0.stream = Some((stream.clone(), output));
         capture.0.shows = (display, width, height);
-        capture.0.without = without;
+        capture.0.policy = policy;
     }
     let (started, wait) = handler();
     stream.startCaptureWithCompletionHandler(Some(&started));
@@ -290,8 +330,8 @@ pub unsafe extern "C" fn tl_screen_start(
 ) -> i32 {
     autoreleasepool(|_| {
         if let Some((_, shows)) = current() {
-            let without = CAPTURE.lock().unwrap().0.without.clone();
-            if shows == (display, width, height) && !exposed(&without) {
+            let policy = CAPTURE.lock().unwrap().0.policy.clone();
+            if shows == (display, width, height) && policy.reusable() {
                 return 1;
             }
             tl_screen_stop();
@@ -309,9 +349,9 @@ pub unsafe extern "C" fn tl_screen_refresh(pids: *const i32, count: i32, error: 
             return 1; // the next start reads the apps anyway
         };
         let update = || {
-            let (filter, without) = filter(display, chosen(pids, count))?;
-            let known = CAPTURE.lock().unwrap().0.without.clone();
-            if without.iter().flatten().any(|pid| !known.iter().flatten().any(|old| old == pid)) {
+            let (filter, policy) = filter(display, chosen(pids, count))?;
+            let known = CAPTURE.lock().unwrap().0.policy.clone();
+            if policy != known {
                 // The newest frame may show it, and a still screen wouldn't bring another.
                 tl_screen_stop();
                 return start(display, chosen(pids, count), width, height);
@@ -346,13 +386,13 @@ pub unsafe extern "C" fn tl_screen_copy(dst: *mut u8, width: i32, height: i32) -
     if dst.is_null() || width <= 0 || height <= 0 {
         return 0;
     }
-    let (frame, without) = {
+    let (frame, policy) = {
         let capture = CAPTURE.lock().unwrap();
-        (capture.0.frame.clone(), capture.0.without.clone())
+        (capture.0.frame.clone(), capture.0.policy.clone())
     };
     let Some(frame) = frame else { return 0 };
     // After taking the frame, so an app that was running by then is noticed.
-    if autoreleasepool(|_| exposed(&without)) {
+    if autoreleasepool(|_| policy.exposed()) {
         return 0;
     }
     let (width, height) = (width as usize, height as usize);
@@ -381,4 +421,17 @@ pub unsafe extern "C" fn tl_screen_copy(dst: *mut u8, width: i32, height: i32) -
 #[no_mangle]
 pub extern "C" fn tl_screen_last_change() -> f64 {
     CAPTURE.lock().unwrap().0.changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::can_exclude;
+
+    #[test]
+    fn status_only_menu_requires_positive_filter() {
+        assert!(can_exclude(&[], &[]));
+        assert!(can_exclude(&[42], &[42]));
+        assert!(!can_exclude(&[42], &[]));
+        assert!(!can_exclude(&[42, 43], &[42]));
+    }
 }
