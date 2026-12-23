@@ -234,7 +234,7 @@ The `show` tool draws shapes in order. Set `append` to true to add to the curren
 Most models can't take live video, so the engine does the watching:
 
 - It captures the screen continuously, so it knows the moment an app has finished reacting instead of sleeping for a fixed time. Without Screen Recording it does have to wait for a fixed time.
-- One model call can run many steps, and the reply already contains the updated screen. A picture comes along only when the list says too little.
+- One model call can run many steps, and the reply already contains the updated screen. With Screen Recording enabled, `see` and `act` include screenshots by default for models with vision. Set `image: false` for a text-only response or use `--no-images` for the session.
 - The interface is sent as a numbered list from the accessibility system. Models click `[12]` instead of guessing pixels, and models without vision work too.
 
 ## How it stays right

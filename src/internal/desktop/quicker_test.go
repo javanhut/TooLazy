@@ -77,13 +77,11 @@ func TestWaitEndsWhenSettled(t *testing.T) {
 	}
 }
 
-// TestPictureOnlyWhenNeeded leaves the picture out unless it's asked for or the
-// list says too little.
-func TestPictureOnlyWhenNeeded(t *testing.T) {
+func TestDefaultScreenshot(t *testing.T) {
 	fake := newFake()
 	desktop := bench(t, fake, Options{Images: true})
-	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG != nil {
-		t.Error("a picture nobody needed")
+	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG == nil {
+		t.Error("no default picture for a labeled app")
 	}
 	if result := CallTool(desktop, "see", map[string]any{"image": true}); result.JPEG == nil {
 		t.Error("no picture when asked for one")
@@ -93,6 +91,9 @@ func TestPictureOnlyWhenNeeded(t *testing.T) {
 	}
 	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG == nil {
 		t.Error("no picture of an app whose controls say nothing")
+	}
+	if result := CallTool(desktop, "see", map[string]any{"image": false}); result.JPEG != nil {
+		t.Error("image=false must suppress even automatic screenshots")
 	}
 	fake.elements = fake.elements[:2]
 	for index := range fake.elements {

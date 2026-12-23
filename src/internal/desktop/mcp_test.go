@@ -4,6 +4,9 @@ package desktop
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
+	"image/jpeg"
 	"io"
 	"strings"
 	"testing"
@@ -66,6 +69,29 @@ func TestMCPClientUsesTheMac(t *testing.T) {
 			if tools := c.read(); !strings.Contains(tools, `"name":"act"`) || !strings.Contains(tools, `"name":"show"`) {
 				t.Errorf("tools: %.300s", tools)
 			}
+		}
+	}
+	for _, request := range []struct{ name, args string }{{"see", "{}"}, {"act", `{"steps":[{"do":"key","keys":"tab"}]}`}} {
+		got := ask(`"default-`+request.name+`"`, request.name, request.args)
+		var reply struct {
+			Result struct {
+				Content []struct {
+					Type, MimeType string
+					Data           []byte
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(got), &reply); err != nil {
+			t.Fatal(err)
+		}
+		var frame []byte
+		for _, part := range reply.Result.Content {
+			if part.Type == "image" && part.MimeType == "image/jpeg" {
+				frame = part.Data
+			}
+		}
+		if _, err := jpeg.Decode(bytes.NewReader(frame)); err != nil {
+			t.Errorf("%s default JPEG: %v", request.name, err)
 		}
 	}
 	if got := ask("2", "see", `{"image":false}`); !strings.Contains(got, "Open") || strings.Contains(got, `"type":"image"`) {

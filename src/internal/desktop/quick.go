@@ -225,7 +225,7 @@ func (d *Desktop) quick(text string) (report string, done bool, err error) {
 }
 
 func (d *Desktop) quickAction(step Step) (report string, done bool, err error) {
-	result, err := d.act([]Step{step}, false, 0, false)
+	result, err := d.act([]Step{step}, pictureAutomatic, 0, false)
 	if err != nil {
 		return "", true, err
 	}

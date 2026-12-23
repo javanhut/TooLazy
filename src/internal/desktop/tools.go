@@ -3,8 +3,6 @@
 package desktop
 
 import (
-	"strings"
-
 	"toolazy/src/internal/notice"
 	"toolazy/src/internal/tool"
 	"toolazy/src/internal/wire"
@@ -23,22 +21,14 @@ func CallTool(desktop *Desktop, name string, arguments map[string]any) tool.Resu
 func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool.Result, error) {
 	switch name {
 	case "see":
-		// The list is enough for most apps, and a picture slows every model down.
-		// One comes along anyway when the list says too little.
-		image, chosen := arguments["image"].(bool)
 		display := 0
 		if value := arguments["display"]; value != nil { // some models send null for what they leave out
 			if display, _ = wire.Integer(value); display < 1 {
 				return tool.Result{}, notice.Errorf("display must be a whole number from 1")
 			}
 		}
-		result, err := desktop.See(image, display)
-		if !chosen && !desktop.sees && desktop.options.Images && !strings.Contains(result.Text, noPicture) {
-			result.Text += "\n" + noPicture
-		}
-		return result, err
+		return desktop.see(toolPicture(arguments), display)
 	case "act":
-		image, _ := arguments["image"].(bool)
 		steps, err := parseSteps(arguments["steps"])
 		if err != nil {
 			return tool.Result{}, err
@@ -49,7 +39,7 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 				return tool.Result{}, notice.Errorf("screen must be the number of a screen you were shown. Nothing was run.")
 			}
 		}
-		return desktop.Act(steps, image, screen)
+		return desktop.act(steps, toolPicture(arguments), screen, true)
 	case "show":
 		request, err := parseDrawing(arguments)
 		if err != nil {
@@ -61,4 +51,17 @@ func dispatchTool(desktop *Desktop, name string, arguments map[string]any) (tool
 	default:
 		return tool.Result{}, notice.Errorf("Unknown tool %s", name)
 	}
+}
+
+// An omitted image argument includes a frame without requesting new OS
+// permissions. Only an explicit request may prompt for Screen Recording.
+func toolPicture(arguments map[string]any) pictureMode {
+	enabled, chosen := arguments["image"].(bool)
+	if !chosen {
+		return pictureDefault
+	}
+	if enabled {
+		return pictureRequested
+	}
+	return pictureOff
 }

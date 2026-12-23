@@ -16,7 +16,7 @@ type Result struct {
 // system message, and as MCP's server instructions.
 const Instructions = "You can see and control this Mac. Infer the goal from ordinary language, choose the steps yourself, and adapt to the results. " +
 	"Ask a short question when the target is ambiguous. Keep replies concise and omit internal element numbers. " +
-	"Work from the numbered list; ask for a picture (image=true) only when it isn't enough, such as for layout, colors or images. Prefer clicking labeled controls to guessing keyboard shortcuts. " +
+	"Use the numbered list and the screenshot returned by default when available. Prefer clicking labeled controls to guessing keyboard shortcuts. " +
 	"Call `see` to look, then `act` to do things. `act` already returns the updated " +
 	"screen, so don't call `see` after it. Put every step you are sure about into one `act` call: steps run in order and " +
 	"stop at the first failure, or when another app or a dialog comes up. Each step already waits for the screen to settle, so don't add waits; " +
@@ -69,11 +69,11 @@ var Definitions = []Definition{drawingTool,
 	{
 		Name:        "see",
 		ReadOnly:    true,
-		Description: "Look at the screen. Returns the open apps and the front app's interface as a numbered list, and a screenshot if asked for.",
+		Description: "Look at the screen. Returns the open apps and the front app's interface as a numbered list, and a screenshot when available.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"image":   map[string]any{"type": "boolean", "description": "Include the screenshot. Default false, which is much faster; one comes anyway when the list says too little."},
+				"image":   map[string]any{"type": "boolean", "description": "Include a screenshot by default when available. Set false for text only."},
 				"display": map[string]any{"type": "integer", "description": "Switch to another display, counted from 1. Leave out to stay on the same one."},
 			},
 		},
@@ -111,7 +111,7 @@ var Definitions = []Definition{drawingTool,
 					},
 				},
 				"screen": map[string]any{"type": "integer", "description": "The number of the screen these steps are based on. If it's no longer the latest, nothing is run."},
-				"image":  map[string]any{"type": "boolean", "description": "Also return a screenshot. Default false; ask for it when the list isn't enough."},
+				"image":  map[string]any{"type": "boolean", "description": "Include a screenshot after acting by default when available. Set false for text only."},
 			},
 			"required": []any{"steps"},
 		},

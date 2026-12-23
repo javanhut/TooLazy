@@ -274,7 +274,7 @@ func (d *Desktop) replay(name string, steps []routineStep) (string, error) {
 			return "", cut(why)
 		}
 		window, d.denied = d.last.focus.Window, false
-		result, err := d.act([]Step{ready}, false, 0, true)
+		result, err := d.act([]Step{ready}, pictureAutomatic, 0, true)
 		if err != nil {
 			return "", ended(err)
 		}
@@ -305,7 +305,7 @@ func (d *Desktop) await(step routineStep, window uintptr, first bool) (ready Ste
 			if err := d.prepare(); err != nil {
 				return nil, "", err
 			}
-			d.observe(false)
+			d.observe(pictureAutomatic)
 		}
 		if ready, why = d.fits(step, window); why == "" {
 			return ready, "", nil

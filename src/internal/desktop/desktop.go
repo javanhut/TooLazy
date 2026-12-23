@@ -159,8 +159,27 @@ func (d *Desktop) UseDisplay(display int) {
 
 // MARK: Tools
 
+type pictureMode uint8
+
+const (
+	pictureAutomatic pictureMode = iota // internal observations may use a close-up
+	pictureOff
+	pictureDefault
+	pictureRequested
+)
+
+func internalPicture(requested bool) pictureMode {
+	if requested {
+		return pictureRequested
+	}
+	return pictureAutomatic
+}
+
 // See describes the screen as it is now. display picks another one, unless it's 0.
 func (d *Desktop) See(image bool, display int) (tool.Result, error) {
+	return d.see(internalPicture(image), display)
+}
+func (d *Desktop) see(mode pictureMode, display int) (tool.Result, error) {
 	if display != 0 {
 		if count := len(d.host.Displays()); display < 0 || display > count {
 			return tool.Result{}, notice.Errorf("There is no display %d. This Mac has %d.", display, count)
@@ -170,7 +189,7 @@ func (d *Desktop) See(image bool, display int) (tool.Result, error) {
 	if err := d.prepare(); err != nil {
 		return tool.Result{}, err
 	}
-	result := d.observe(image)
+	result := d.observe(mode)
 	if d.Reading != nil && d.last.app.PID != 0 {
 		d.Reading(fmt.Sprintf("Reading %s · %d elements", d.last.app.Name, len(d.last.elements)))
 		target := d.last.focus.Info.Frame
@@ -188,12 +207,12 @@ func (d *Desktop) See(image bool, display int) (tool.Result, error) {
 // describes the screen. screen is the number of the observation the steps are
 // based on, or 0 for the latest.
 func (d *Desktop) Act(steps []Step, image bool, screen int) (tool.Result, error) {
-	return d.act(steps, image, screen, true)
+	return d.act(steps, internalPicture(image), screen, true)
 }
 
 // Quick commands only consume the action report. Skip the extra screenshot
 // and interface traversal. The next command checks its own targets afresh.
-func (d *Desktop) act(steps []Step, image bool, screen int, observeAfter bool) (tool.Result, error) {
+func (d *Desktop) act(steps []Step, mode pictureMode, screen int, observeAfter bool) (tool.Result, error) {
 	if err := d.session.Check(); err != nil {
 		return tool.Result{}, err
 	}
@@ -237,7 +256,7 @@ func (d *Desktop) act(steps []Step, image bool, screen int, observeAfter bool) (
 		d.last = observation{number: d.last.number}
 		return tool.Result{Text: strings.Join(lines, "\n"), IsError: failed}, nil
 	}
-	result := d.observe(image)
+	result := d.observe(mode)
 	result.Text = strings.Join(lines, "\n") + "\n\n" + result.Text
 	result.IsError = failed
 	return result, nil
@@ -498,7 +517,7 @@ func (d *Desktop) prepare() error {
 func (d *Desktop) chooseDisplay() error {
 	d.displays = d.host.Displays()
 	if len(d.displays) == 0 {
-		return notice.Errorf("No display is on.")
+		return notice.Errorf("No active display. Wake the display and unlock the Mac, then call see again.")
 	}
 	chosen := d.displays[0]
 	if d.screen.Width > 0 {
@@ -588,7 +607,7 @@ func (d *Desktop) frontApp() (mac.App, error) {
 
 // MARK: Observing
 
-func (d *Desktop) observe(wanted bool) tool.Result {
+func (d *Desktop) observe(mode pictureMode) tool.Result {
 	d.last = observation{number: d.last.number + 1}
 	app, err := d.frontApp()
 	if err != nil {
@@ -597,8 +616,16 @@ func (d *Desktop) observe(wanted bool) tool.Result {
 	found, truncated := d.host.Read(app.PID, d.screen.Bounds)
 	on := d.host.Focus(app.PID)
 	d.last.app, d.last.focus, d.last.opaque = app, on, len(found) < 5
+	picture := d.options.Images && mode != pictureOff && (mode != pictureAutomatic || d.last.opaque || saysLittle(found))
 	if d.sees {
 		d.last.frame = d.host.Frame(d.screen.Width, d.screen.Height)
+		// A stream can start before its first frame arrives. Only wait for
+		// observations that will actually return a picture.
+		deadline := time.Now().Add(500 * time.Millisecond)
+		for picture && d.last.frame == nil && time.Now().Before(deadline) && d.session.Check() == nil {
+			time.Sleep(25 * time.Millisecond)
+			d.last.frame = d.host.Frame(d.screen.Width, d.screen.Height)
+		}
 	}
 	d.last.elements = make(map[int]Element, len(found))
 
@@ -648,15 +675,14 @@ func (d *Desktop) observe(wanted bool) tool.Result {
 	if truncated {
 		lines = append(lines, "(List cut short: the window has more than this. Scroll, or look at the image.)")
 	}
-	// Apps that draw their own interface expose almost nothing, so a picture is
-	// the only way to see them.
-	picture := d.options.Images && (wanted || d.last.opaque || saysLittle(found))
 	switch {
-	case !picture || d.sees:
-	case wanted:
+	case !picture:
+	case !d.sees && mode == pictureRequested:
 		lines = append(lines, "There's no picture. "+d.askToSee()+" Until then, use the list.")
-	default: // it may be an app that the model has no use for, such as our own terminal
+	case !d.sees:
 		lines = append(lines, noPicture)
+	case d.last.frame == nil:
+		lines = append(lines, "Screen Recording is enabled but no frame arrived. Try see again.")
 	}
 	var show *image.RGBA
 	switch {
@@ -665,7 +691,7 @@ func (d *Desktop) observe(wanted bool) tool.Result {
 		lines = append(lines, "The picture is marked where they pointed.")
 	case picture && d.sees:
 		show = d.last.frame
-	case vague && !d.closeUp && d.options.Images && d.sees:
+	case mode == pictureAutomatic && vague && !d.closeUp && d.options.Images && d.sees:
 		if show = d.closeUps(); show != nil {
 			d.closeUp = true
 			lines = append(lines, "The picture is a close-up of only that, enlarged, in the same order from top to bottom. Don't take positions from it.")

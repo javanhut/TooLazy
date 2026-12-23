@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"image"
 	"strings"
 	"testing"
 )
@@ -42,8 +43,8 @@ func TestWithoutScreenRecording(t *testing.T) {
 
 	// Some Macs may allow it while we run.
 	fake.blind = false
-	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG != nil || fake.started.ID == 0 || strings.Contains(result.Text, noPicture) {
-		t.Errorf("allowed, but still blind, or a picture nobody asked for: %s", result.Text)
+	if result := CallTool(desktop, "see", map[string]any{}); result.JPEG == nil || fake.started.ID == 0 || strings.Contains(result.Text, noPicture) {
+		t.Errorf("allowed, but no default picture: %s", result.Text)
 	}
 	if result := CallTool(desktop, "see", map[string]any{"image": true}); result.JPEG == nil {
 		t.Errorf("allowed, but no picture: %s", result.Text)
@@ -70,5 +71,41 @@ func TestTextModelsNeverAskForPictures(t *testing.T) {
 	CallTool(desktop, "see", map[string]any{"image": true})
 	if fake.askedSee != 0 {
 		t.Error("asked for a picture that the model can't use")
+	}
+}
+
+type delayedFrame struct {
+	*fakeMac
+	misses int
+}
+
+func (f *delayedFrame) Frame(w, h int) *image.RGBA {
+	if f.misses > 0 {
+		f.misses--
+		return nil
+	}
+	return f.fakeMac.Frame(w, h)
+}
+
+func TestDefaultWaitsForFrame(t *testing.T) {
+	fake := newFake()
+	d := bench(t, fake, Options{Images: true})
+	d.host = &delayedFrame{fake, 1}
+	if result := CallTool(d, "see", nil); result.JPEG == nil {
+		t.Fatalf("first frame missing: %s", result.Text)
+	}
+}
+
+func TestScreenshotAfterWake(t *testing.T) {
+	fake := newFake()
+	d := bench(t, fake, Options{Images: true})
+	displays := fake.displays
+	fake.displays = nil
+	if got := CallTool(d, "see", nil); !got.IsError || !strings.Contains(got.Text, "unlock") || got.JPEG != nil {
+		t.Fatal(got.Text)
+	}
+	fake.displays = displays
+	if got := CallTool(d, "see", nil); got.IsError || got.JPEG == nil || fake.askedSee != 0 {
+		t.Fatal(got.Text)
 	}
 }
