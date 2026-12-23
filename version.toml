@@ -2,4 +2,4 @@
 # to main that passes its checks. For a new minor or major version, push a tag such as
 # v0.2.0 or v1.0.0. Installed copies read this file on main to see if there's a newer one,
 # so keep it here and in this form.
-version = "0.1.2"
+version = "0.1.3"
